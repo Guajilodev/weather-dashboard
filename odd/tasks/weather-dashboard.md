@@ -97,7 +97,7 @@ agente (qué tools usa y un caso sin datos). Sin mostrar secrets."
 | T8 | S7, S3 | Frontend tabla: AntD Table con paginación server-side, filtro por ciudad, export CSV | worker | 7a80278 |
 | T9 | S7, S5 | Frontend gráficos + WebSocket con reconexión + badges de modo degradado | worker | 7a80278 |
 | T10 | S9, S10, S11, S12 | Agente backend: modelos Conversation/Message/AgentRun/ToolCall, tools tipadas, loop LiteLLM acotado, abstención forzada, endpoint de chat | inline+worker | 75366fc, 10e364f |
-| T11 | S13, S12 | Frontend chat: historial, input, estado del run, panel de tool calls, persistencia al recargar | worker | pending |
+| T11 | S13, S12 | Frontend chat: historial, input, estado del run, panel de tool calls, persistencia al recargar | worker | 3e57e09 |
 | T1b | S8 | Migración del frontend de npm a pnpm con política de cadena de suministro | inline | 1be2f21 |
 | T12 | S15 | Tests de API y tools, eval set (5-10 preguntas) + script de score, seed de datos | inline | dbd1993, 1cca3af |
 | T13 | S14 | README completo + diagrama de arquitectura + tiempo invertido | inline | b5b96df |
@@ -187,3 +187,21 @@ que la config esconde.
 **observada visualmente** — sin `OPENWEATHER_API_KEY` no se insertan filas nuevas; sí está probado el
 broadcast desde el contenedor vivo y el push en un test con `WebsocketCommunicator` sobre el ASGI real;
 (b) el eval set del agente corrió en dry-run, no `--live`, por falta de key.
+
+**L21** — El worker del chat escaló una decisión que era técnica, no del humano: `api.ts` exponía sólo
+`get`/`post`, así que `DELETE /api/chat/conversations/<id>/` era inalcanzable desde la UI. Resuelto con
+`api.del` como wrapper sobre el `request()` privado —hereda token CSRF, credenciales y el mapeo de
+envelope a `ApiError`— en vez de un `fetch` directo en el hook, que habría duplicado esas reglas y roto
+la invariante de un solo camino de error.
+
+**L22** — 43 assertions que el worker había escrito en `/tmp` se promovieron a `frontend/tests/` con
+vitest (dev-only, sin excepciones de política en `.npmrc`): 63 tests. Además `tsconfig.json` ahora
+incluye `tests` y `vitest.config.ts`; antes las suites se transpilaban pero **no se chequeaban**, así
+que un prop mal escrito fallaba en runtime en vez de en `tsc`.
+
+**L23** — Verificación de arranque limpio (`docker compose down -v` + `up --build`), que es el criterio
+de Docker: migraciones aplicadas desde cero (`assistant.0001_initial`, `weather.0001_initial`), seed de
+1728 filas en 6 ciudades, 4 healthchecks en verde, los 6 endpoints en 200, los 4 assets del build en
+200, CSV en `text/csv`, handshake WebSocket en `101`, y el beat emitiendo tick con el worker
+ejecutándolo (`refresh tick done cities=2 created=0 skipped=0 failed=2` — los dos fallos son el
+proveedor sin key, que es el estado esperado).

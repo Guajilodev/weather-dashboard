@@ -369,14 +369,25 @@ componente.
 ## Tests y eval set
 
 ```bash
+# backend: 58 tests
 docker compose run --rm -e RUN_MIGRATIONS=0 -v "$PWD/backend:/app" backend pytest
-# 45 passed
+
+# frontend: 63 tests
+cd frontend && pnpm test
 ```
 
-Cubren, entre otras cosas: el contrato `count`/`next` de la paginación, el tope de `page_size`, la
-validación de ciudad, el fallback a DB, el cache negativo (contando llamadas al proveedor), la
-ventana de dedupe, que el beat **no** renueve el lease, que un insert se emita por WebSocket a un
-cliente conectado contra el ASGI real, y las garantías de las tools.
+Backend --- cubren, entre otras cosas: el contrato `count`/`next` de la paginación, el tope de
+`page_size`, la validación de ciudad, el fallback a DB, el cache negativo (contando llamadas al
+proveedor), la ventana de dedupe, que el beat **no** renueve el lease, que un insert se emita por
+WebSocket a un cliente conectado contra el ASGI real, las garantías de las tools, y que el POST de
+chat rechace un pedido sin token CSRF ---con `Client(enforce_csrf_checks=True)`, porque el cliente de
+test de Django no valida CSRF por defecto.
+
+Frontend --- vitest, sin navegador: reconciliación de mensajes, reglas de 2000 caracteres, namespacing
+de las claves de cache, los siete estados de un run, la allowlist y deny-list de argumentos de tools
+(el límite que mantiene credenciales fuera de la pantalla), y markup renderizado con
+`react-dom/server` para cada estado. No cubren layout ni métricas visuales: eso se mira en el
+navegador.
 
 Eval set del agente (9 casos, bonus):
 
@@ -427,6 +438,9 @@ Ver `env.example` para el catálogo completo con comentarios. Las que importan:
   resultado de las tools, y un job asincrónico sólo agrega una máquina de estados sin mejorar la UX
   mientras no haya streaming.
 - **El seed es sintético.** Un entorno real arrancaría con la tabla vacía y un primer fetch.
+- **Los tests del frontend no verifican layout.** Corren en Node con `react-dom/server`: prueban copy,
+  marcado y lógica pura, no el breakpoint de 360 px ni el autoscroll. Esa mitad se valida abriendo la
+  aplicación.
 
 ---
 
