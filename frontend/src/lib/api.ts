@@ -4,7 +4,7 @@
  * Design notes
  * ------------
  * - Every URL is relative. Inside Docker nginx proxies /api and /ws to the
- *   backend; under `npm run dev` Vite does the same. There is no API base URL to
+ *   backend; under `pnpm dev` Vite does the same. There is no API base URL to
  *   configure, so nothing breaks when the origin changes between dev, compose
  *   and a deployed host.
  * - The backend answers every failure with {error: {status, detail}}. That shape
@@ -34,6 +34,40 @@ function readCookie(name: string): string | null {
     }
   }
   return null;
+}
+
+/**
+ * Turn whatever the backend said into one readable sentence.
+ *
+ * The detail arrives in three shapes and only one of them renders itself:
+ * a string (most errors), an array of strings (DRF validation messages such as
+ * "from debe tener formato AAAA-MM-DD"), or a field->messages map. Passing the
+ * raw value to a component would print "[object Object]" or nothing at all, so
+ * validation messages would never reach the person who typed the bad input.
+ */
+function describeDetail(detail: unknown, status: number): string {
+  if (typeof detail === "string" && detail.trim()) {
+    return detail;
+  }
+  if (Array.isArray(detail)) {
+    const messages = detail.filter((item): item is string => typeof item === "string");
+    if (messages.length) {
+      return messages.join(" ");
+    }
+  }
+  if (detail && typeof detail === "object") {
+    const messages = Object.values(detail as Record<string, unknown>).flatMap((value) =>
+      Array.isArray(value)
+        ? value.filter((item): item is string => typeof item === "string")
+        : typeof value === "string"
+          ? [value]
+          : [],
+    );
+    if (messages.length) {
+      return messages.join(" ");
+    }
+  }
+  return `La operación falló (HTTP ${status}).`;
 }
 
 let csrfReady: Promise<void> | null = null;
@@ -100,11 +134,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     const envelope = payload as { error?: { detail?: unknown } } | null;
     const detail = envelope?.error?.detail ?? payload;
-    const message =
-      typeof detail === "string"
-        ? detail
-        : `La operación falló (HTTP ${response.status}).`;
-    throw new ApiError(response.status, message, detail);
+    throw new ApiError(response.status, describeDetail(detail, response.status), detail);
   }
 
   return payload as T;
