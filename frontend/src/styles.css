@@ -26,16 +26,32 @@ body {
   height: 320px;
 }
 
-/* Header is dark by AntD's Layout; the title pair sits on the baseline. */
+/* Header is dark by AntD's Layout; the title pair sits on the baseline.
+ *
+ * `height: auto` is load-bearing: antd's .ant-layout-header sets a fixed 64px,
+ * but this header stacks a title and a subtitle that need 77px. With the fixed
+ * height the flex column overflows its own box, and because the overflow is
+ * visible the title escapes *upward* -- 13px above y=0 -- where the viewport
+ * clips it. Measured, not guessed: title.top was -13 while the header stayed at
+ * 64px. */
 .app-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding-inline: 24px;
+  height: auto;
+  min-height: 64px;
+  padding: 10px 24px;
   position: sticky;
   top: 0;
   z-index: 10;
+}
+
+/* The live-feed chip lives on the dark header, where AntD's default dark badge
+ * text is effectively invisible. Scoped to the header so a badge on a light card
+ * keeps its default colour. */
+.app-header .ant-badge-status-text {
+  color: rgba(255, 255, 255, 0.92) !important;
 }
 
 .app-title {
