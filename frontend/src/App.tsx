@@ -1,6 +1,7 @@
 import { Alert, Button, Card, Col, Layout, Row, Space, Typography } from "antd";
 import { useMemo } from "react";
 
+import ChatPanel from "./components/ChatPanel";
 import CityCards from "./components/CityCards";
 import CitySelectors from "./components/CitySelectors";
 import ConnectionBadge from "./components/ConnectionBadge";
@@ -25,7 +26,8 @@ const FALLBACK_MAX_CITIES = 2;
 /**
  * Composition root (S1/S7): pick two cities, compare them in cards and charts,
  * page through the stored history, export it, and let the socket keep it all
- * fresh. Every piece lives in components/ and hooks/; this file only wires them.
+ * fresh. Part B adds the agent chat below the history table (S13). Every piece lives
+ * in components/ and hooks/; this file only wires them.
  */
 export default function App() {
   const citiesQuery = useCities();
@@ -148,6 +150,9 @@ export default function App() {
           >
             <WeatherTable cities={knownCities} />
           </Card>
+
+          {/* Part B: the agent, in its own section so the dashboard stays the default view. */}
+          <ChatPanel />
         </Space>
       </Content>
 

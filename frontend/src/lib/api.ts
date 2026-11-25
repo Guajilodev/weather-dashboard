@@ -148,4 +148,12 @@ export const api = {
       method: "POST",
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
+  /**
+   * DELETE is a thin wrapper, not a second door: routing it through request() is what
+   * makes it carry the CSRF token like POST does and turn the backend's failure envelope
+   * into ApiError, instead of leaving those rules to be repeated at each call site. The
+   * chat sidebar needs it because assistant/views.ConversationDetailView.delete answers
+   * 204 and nothing else deletes.
+   */
+  del: <T>(path: string) => request<T>(path, { method: "DELETE" }),
 };

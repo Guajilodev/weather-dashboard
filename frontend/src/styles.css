@@ -64,6 +64,182 @@ body {
   row-gap: 8px;
 }
 
+/* Chat (S13): sidebar and history side by side, stacked below 768px. */
+.chat-layout {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.chat-sidebar {
+  flex: 0 0 236px;
+  min-width: 0;
+}
+
+.chat-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* The history scrolls inside the card so the composer stays reachable. */
+.chat-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 420px;
+  overflow-y: auto;
+  padding: 2px 6px 2px 2px;
+}
+
+.chat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+/* The row is a container: a select button plus its own delete, never nested buttons. */
+.chat-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  padding: 4px 4px 4px 8px;
+  border: 1px solid #e6e8f0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.chat-item:hover {
+  border-color: #2f6fed;
+}
+
+.chat-item-active {
+  border-color: #2f6fed;
+  background: #f2f6ff;
+}
+
+/* Rows are buttons: keyboard focus and the active state come for free. */
+.chat-item-select {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
+}
+
+.chat-item-title {
+  display: block;
+}
+
+.chat-item-meta {
+  display: block;
+}
+
+/* The full timestamp only matters on wide screens; the age carries the signal. */
+.chat-item-time {
+  display: none;
+}
+
+.chat-row {
+  display: flex;
+}
+
+.chat-row-user {
+  justify-content: flex-end;
+}
+
+.chat-row-assistant {
+  justify-content: flex-start;
+}
+
+.chat-bubble {
+  max-width: min(86%, 640px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid #e6e8f0;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.chat-bubble-user {
+  background: #eef4ff;
+  border-color: #d6e3ff;
+}
+
+.chat-bubble-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Model output as text: pre-wrap keeps the author's line breaks, never HTML (S6). */
+.chat-content {
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-run-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chat-tool {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Counter and send button share a line that wraps instead of clipping at 360px. */
+.chat-composer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+@media (min-width: 992px) {
+  .chat-item-time {
+    display: inline;
+  }
+}
+
+@media (max-width: 767px) {
+  .chat-layout {
+    flex-direction: column;
+  }
+
+  .chat-sidebar {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+
+  .chat-scroll {
+    max-height: 340px;
+  }
+
+  /* Long words and model output must break, not widen the page at 360px. */
+  .chat-bubble {
+    max-width: 96%;
+  }
+}
+
 @media (max-width: 575px) {
   .app-header {
     padding-inline: 12px;
