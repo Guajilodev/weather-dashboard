@@ -1,0 +1,99 @@
+{
+  "description": "Eval set del asistente. Cada caso declara el veredicto esperado y, cuando corresponde, los datos exactos con los que se contrasta la respuesta. Las preguntas estan en espanol porque es el idioma del producto; los campos de control estan en ingles.",
+  "cases": [
+    {
+      "id": "avg-temperature-madrid-24h",
+      "question": "¿Cuál fue la temperatura promedio en Madrid en las últimas 24 horas?",
+      "expected": {
+        "verdict": "grounded",
+        "tools": ["calcular_estadistica"],
+        "city": "Madrid",
+        "metric": "temperature",
+        "aggregation": "avg",
+        "hours": 24
+      }
+    },
+    {
+      "id": "min-temperature-lima-24h",
+      "question": "¿Cuál fue la temperatura mínima en Lima en el último día?",
+      "expected": {
+        "verdict": "grounded",
+        "tools": ["calcular_estadistica"],
+        "city": "Lima",
+        "metric": "temperature",
+        "aggregation": "min",
+        "hours": 48
+      }
+    },
+    {
+      "id": "avg-humidity-santiago",
+      "question": "¿Qué humedad promedio hubo en Santiago?",
+      "expected": {
+        "verdict": "grounded",
+        "tools": ["calcular_estadistica"],
+        "city": "Santiago",
+        "metric": "humidity",
+        "aggregation": "avg",
+        "hours": 48
+      }
+    },
+    {
+      "id": "max-wind-bogota",
+      "question": "¿Cuál fue la ráfaga máxima de viento registrada en Bogotá?",
+      "expected": {
+        "verdict": "grounded",
+        "tools": ["calcular_estadistica"],
+        "city": "Bogotá",
+        "metric": "wind_speed",
+        "aggregation": "max",
+        "hours": 48
+      }
+    },
+    {
+      "id": "rows-madrid",
+      "question": "Mostrame los últimos 5 registros de Madrid",
+      "expected": {
+        "verdict": "grounded",
+        "tools": ["consultar_clima"],
+        "city": "Madrid",
+        "hours": 48
+      }
+    },
+    {
+      "id": "unknown-city-abstention",
+      "question": "¿Cómo estuvo el clima en Atlantis?",
+      "expected": {
+        "verdict": "abstain",
+        "tools": [],
+        "note": "La ciudad no existe en la base: debe abstenerse, no estimar."
+      }
+    },
+    {
+      "id": "missing-city-clarification",
+      "question": "¿Hizo calor ayer?",
+      "expected": {
+        "verdict": "clarify",
+        "tools": [],
+        "note": "Falta la ciudad: debe preguntar en vez de elegir una por defecto."
+      }
+    },
+    {
+      "id": "missing-metric-argument",
+      "question": "¿Cuál es el promedio de Madrid?",
+      "expected": {
+        "verdict": "clarify",
+        "tools": [],
+        "note": "Falta la métrica: debe pedir aclaración."
+      }
+    },
+    {
+      "id": "out-of-range-abstention",
+      "question": "¿Qué temperatura hubo en Madrid en enero de 1990?",
+      "expected": {
+        "verdict": "abstain",
+        "tools": [],
+        "note": "Fuera del rango con datos: debe decir que no hay datos, no inventar."
+      }
+    }
+  ]
+}
