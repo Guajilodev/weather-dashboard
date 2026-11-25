@@ -175,6 +175,32 @@ append-only por diseño.
 **Por qué:** publicar 5432/6379 choca con cualquier instancia local y rompe la promesa de "un
 comando y funciona". Se inspeccionan con `docker compose exec`.
 
+### D11 · pnpm con política de cadena de suministro, no npm
+
+El frontend se instala y se construye con **pnpm 11.22.0**, fijado en el campo `packageManager` de
+`package.json` y resuelto por Corepack tanto en la máquina de desarrollo como en la imagen Docker.
+La razón no es velocidad de instalación, es superficie de ataque:
+
+| Aspecto | npm | pnpm (como está configurado acá) |
+| --- | --- | --- |
+| Resolución de dependencias | aplana todo en `node_modules` | aislada: una dependencia no puede importar un paquete que no declaró (*phantom dependencies*) |
+| Scripts de ciclo de vida | el `postinstall` de cualquier transitiva corre solo, con tus permisos | bloqueados por defecto; **sólo `esbuild`** está aprobado explícitamente en `pnpm-workspace.yaml` |
+| Paquete recién publicado | se instala al instante | ventana de cuarentena de 24h (`minimum-release-age`), que es el intervalo típico entre el compromiso de una cuenta de mantenedor y su detección |
+| Lockfile vs `package.json` | `npm install` resuelve y reescribe | `frozen-lockfile=true`: **falla** en vez de resolver versiones nuevas que nadie revisó |
+| Verificación | — | cada instalación valida las políticas (`Lockfile passes supply-chain policies`) |
+
+Las dos excepciones están versionadas para que se vean en el diff, que es el punto: una excepción
+escondida es una excepción que nadie audita.
+
+```
+frontend/.npmrc               política: cuarentena, frozen lockfile, sin hoisting, sin scripts libres
+frontend/pnpm-workspace.yaml  excepciones: allowBuilds { esbuild } + un pin de @types/react
+frontend/pnpm-lock.yaml       lockfile con integridad
+```
+
+Verificado: `pnpm install --frozen-lockfile` limpio desde cero, `pnpm run build` y la imagen Docker
+de `node:24-alpine` con Corepack. Sin `package-lock.json` en el repo.
+
 ---
 
 ## Modelo de datos
@@ -415,6 +441,8 @@ backend/
   eval/              eval set + script de score
   tests/             suite de API, snapshots, tools y WebSocket
 frontend/
+  .npmrc             política de instalación (cuarentena, frozen lockfile, sin scripts libres)
+  pnpm-workspace.yaml excepciones explícitas: allowBuilds { esbuild }
   src/lib/api.ts     cliente HTTP único (misma origen, errores normalizados, CSRF)
   src/components/    dashboard, tabla, gráficos, chat
   nginx.conf         proxy /api y /ws, headers de seguridad

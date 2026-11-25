@@ -40,3 +40,7 @@ htmlcov/
 
 # Enunciado de la prueba (no forma parte del entregable)
 Prueba T*.pdf
+
+# pnpm
+.pnpm-store/
+pnpm-debug.log*

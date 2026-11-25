@@ -1,0 +1,24 @@
+# =============================================================================
+# Configuración de pnpm para el frontend.
+#
+# pnpm lee este archivo además de .npmrc. Acá viven las excepciones explícitas:
+# todo lo que aparece abajo es una desviación de la política por defecto y por
+# eso queda versionado, para revisarse en el diff.
+# =============================================================================
+
+# Único paquete autorizado a ejecutar scripts de ciclo de vida.
+#
+# esbuild trae su binario por plataforma y necesita materializarlo en el
+# postinstall. Con `strict-dep-builds=true` (ver .npmrc) nada corre sin estar en
+# esta lista, así que aprobarlo acá es el acto explícito y auditable que
+# reemplaza al "se ejecuta solo" de npm.
+#
+# En pnpm 11 la clave es `allowBuilds`; en 10.x era `onlyBuiltDependencies`.
+allowBuilds:
+  esbuild: true
+
+# Excepciones a la ventana de cuarentena de 24h (minimum-release-age, en .npmrc).
+# pnpm la agregó al resolver: @types/react@18.3.32 fue publicado dentro de la
+# ventana. Queda registrado a propósito, en vez de desactivar la política.
+minimumReleaseAgeExclude:
+  - '@types/react@18.3.32'
