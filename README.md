@@ -434,6 +434,24 @@ Ver `env.example` para el catálogo completo con comentarios. Las que importan:
 | `LLM_MAX_TOOL_ITERATIONS` | 4 | Tope de rondas de tools |
 | `FRONTEND_PORT` | 8080 | Puerto del host para la UI |
 
+### Cómo obtener las dos keys
+
+| Key | Dónde | Ojo con esto |
+| --- | --- | --- |
+| `OPENWEATHER_API_KEY` | https://home.openweathermap.org/api_keys | una key nueva tarda **entre 10 minutos y 2 horas** en activarse; mientras tanto la API responde `401` y el dashboard queda en `db_fallback` |
+| `LLM_API_KEY` | https://aistudio.google.com/apikey | desde el **28/05/2026** las keys nuevas de AI Studio son auth keys con formato **`AQ.Ab…`** (53 caracteres), no `AIza…`; la lista las muestra **enmascaradas**, hay que abrir el detalle y usar "Copy key" |
+
+Ninguna se versiona: `.env` está en `.gitignore` desde el primer commit. Antes de
+publicar o de abrir el repo, verificá que nada se filtró:
+
+```bash
+./scripts/scan-secrets.sh
+```
+
+El script busca los formatos conocidos —incluido el nuevo `AQ.Ab…`, que un patrón
+viejo basado en `AIza…` no vería— y reporta **archivos**, nunca el valor: un secreto
+impreso en un log de CI ya está divulgado.
+
 ---
 
 ## Limitaciones (y qué haría distinto)
