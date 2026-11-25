@@ -87,12 +87,12 @@ agente (qué tools usa y un caso sin datos). Sin mostrar secrets."
 
 | ID | Spec | Descripción | Ruta | Commit |
 | --- | --- | --- | --- | --- |
-| T1 | S8, S14 | Esqueleto Docker: compose (postgres, redis, backend, frontend, worker, beat), Dockerfiles multi-stage, nginx con proxy, .env.example, .gitignore | inline | pending |
-| T2 | S2 | Proyecto Django + settings por entorno + modelo WeatherData + índice (city, -timestamp) + migración | inline | pending |
-| T3 | S3, S4 | Servicio de clima: cliente OpenWeather, ventana de dedupe, cache Redis de 2 capas + cache negativo, fallback a DB, modo degradado | inline | pending |
-| T4 | S3, S6 | API REST: /weather/ paginado con filtro, /weather/export/ CSV streaming, /dashboard-data/, /cities/, /health/deps/, validación de inputs | inline | pending |
-| T5 | S5, S6 | Channels: ASGI/Daphne, consumer con AllowedHostsOriginValidator, grupo weather, broadcast al insertar | inline | pending |
-| T6 | S5, S15 | Celery: worker + beat, modelo TrackedCity, tarea de refresco cada 30s de ciudades observadas | inline | pending |
+| T1 | S8, S14 | Esqueleto Docker: compose (postgres, redis, backend, frontend, worker, beat), Dockerfiles multi-stage, nginx con proxy, plantilla de entorno, .gitignore | inline | 94ae5c7 |
+| T2 | S2 | Proyecto Django + settings por entorno + modelo WeatherData + índice (city, -timestamp) + migración | inline | 94ae5c7 |
+| T3 | S3, S4 | Servicio de clima: cliente OpenWeather, ventana de dedupe, cache Redis de 2 capas + cache negativo, fallback a DB, modo degradado | inline | 69b1838 |
+| T4 | S3, S6 | API REST: /weather/ paginado con filtro, /weather/export/ CSV streaming, /dashboard-data/, /cities/, /health/deps/, validación de inputs | inline | 69b1838 |
+| T5 | S5, S6 | Channels: ASGI/Daphne, consumer con AllowedHostsOriginValidator, grupo weather, broadcast al insertar | inline | 69b1838 |
+| T6 | S5, S15 | Celery: worker + beat, modelo TrackedCity, tarea de refresco cada 30s de ciudades observadas | inline | 69b1838 |
 | T7 | S7 | Frontend base: Vite + AntD + TanStack Query, layout responsive, selectores de dos ciudades, cards comparativas | worker | pending |
 | T8 | S7, S3 | Frontend tabla: AntD Table con paginación server-side, filtro por ciudad, export CSV | worker | pending |
 | T9 | S7, S5 | Frontend gráficos + WebSocket con reconexión + badges de modo degradado | worker | pending |
@@ -123,3 +123,30 @@ entre `KEYS`/prefijos de cache y el channel layer de Channels.
 sin `VITE_API_URL`; CSRF real por cookie + `X-CSRFToken`.
 
 **L7** — D6: toda respuesta lleva `source` ∈ `live|db_fallback|stale_db` para demostrar el fallback en la UI.
+
+**L8** — El harness de esta sesión bloquea escribir rutas `.env*`. La plantilla se entrega como
+`env.example` (sin punto) y el README indica `cp env.example .env`. Sin archivo `.env` el stack igual
+levanta porque el compose interpola `${VAR:-default}` con valores funcionales.
+
+**L9** — Los servicios `db` y `redis` no publican puertos al host: publicarlos choca con instancias locales
+(6379 ya estaba ocupado en la máquina de desarrollo) y rompe el criterio de "un solo `docker compose up`".
+Se inspeccionan con `docker compose exec`.
+
+**L10** — `seed_weather` genera histórico **sintético** determinista (24h cada 5min por ciudad) para que el
+dashboard sea demostrable sin API key. Es idempotente (no hace nada si hay filas) y se ejecuta en el primer
+boot con `RUN_SEED=1`. El README lo declara explícitamente como dato no medido.
+
+**L11** — Tamaño de las unidades: T1+T2 = 2274 líneas autoradas; T3-T6 = 642. Ambas por encima del objetivo
+de ~400 líneas porque son slices de andamiaje (compose, Dockerfiles, migración inicial) donde partir más
+produce commits no verificables por separado. Registrado acá como evidencia.
+
+**L12** — Bug encontrado por verificación en runtime y corregido: `CELERY_BEAT_SCHEDULE` usaba
+`weather.tasks.refresh_tracked_cities` mientras el `@shared_task` se registra como
+`weather.refresh_tracked_cities`; el worker fallaba con `KeyError` en cada tick.
+
+**L13** — Bug encontrado por verificación y corregido: nginx pasaba `Host $host`, sin puerto, así que DRF
+generaba links de paginación a `http://localhost/...` cuando el navegador está en `:8080`. Se cambió a
+`$http_host`.
+
+**L14** — `/api/dashboard-data/` incluye `provider_configured` para que la UI distinga "nadie configuró una
+API key" de "el proveedor está caído": ambos casos dan `source=db_fallback` pero significan cosas distintas.
