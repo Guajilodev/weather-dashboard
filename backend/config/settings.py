@@ -188,7 +188,10 @@ CELERY_TIMEZONE = "UTC"
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 CELERY_BEAT_SCHEDULE = {
     "weather.refresh_tracked_cities": {
-        "task": "weather.tasks.refresh_tracked_cities",
+        # Must match the registered task name in weather/tasks.py exactly. Using
+        # the default dotted path here silently produces
+        # KeyError: '<path>' in the worker on every tick.
+        "task": "weather.refresh_tracked_cities",
         "schedule": float(WEATHER_FETCH_INTERVAL_SECONDS),
         # A tick that arrives too late is worthless: drop it instead of
         # accumulating a backlog after the worker was down.

@@ -90,6 +90,9 @@ services:
     environment:
       <<: *backend-env
       RUN_MIGRATIONS: "1"
+      # Seeds synthetic demo history on the first boot only; the command is
+      # idempotent, so a restart on a populated database does nothing.
+      RUN_SEED: "1"
     command: ["daphne", "-b", "0.0.0.0", "-p", "8000", "config.asgi:application"]
     ports:
       - "8000:8000"
