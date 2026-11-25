@@ -49,6 +49,21 @@ def isolated_cache():
         cache.clear()
 
 
+@pytest.fixture(autouse=True)
+def no_ambient_credentials(settings):
+    """The suite must not depend on the developer's environment.
+
+    Once a real key landed in the local env file, two tests that asserted
+    "provider not configured" started failing -- not because the code changed,
+    but because the machine did. A test whose outcome depends on what happens to
+    be exported is not a test. Every case that wants a provider sets its own key
+    explicitly and monkeypatches the HTTP client.
+    """
+    settings.OPENWEATHER_API_KEY = ""
+    settings.LLM_API_KEY = ""
+    return settings
+
+
 @pytest.fixture
 def madrid_rows(db) -> list[WeatherData]:
     """45 observations, 10 minutes apart, newest first."""

@@ -320,7 +320,7 @@ conviven en la misma tabla y las distinguís por `source`: las nuevas llegan com
 proveedor es cambiar una línea del entorno, sin tocar código:
 
 ```env
-LLM_MODEL=gemini/gemini-2.0-flash          # modelo usado por defecto
+LLM_MODEL=gemini/gemini-3.6-flash          # modelo usado por defecto
 # LLM_MODEL=groq/llama-3.3-70b-versatile
 # LLM_MODEL=openai/gpt-4o-mini
 # LLM_MODEL=anthropic/claude-3-5-haiku-20241022
@@ -328,6 +328,13 @@ LLM_MODEL=gemini/gemini-2.0-flash          # modelo usado por defecto
 ```
 
 Las credenciales viven sólo en el proceso backend. Ollama no requiere key; el resto sí.
+
+**Un detalle que costó encontrar:** los Gemini 3.x **no aceptan `temperature`**, y LiteLLM
+rechaza la llamada entera (`UnsupportedParamsError`) en vez de ignorar el parámetro. La
+solución es `drop_params=True` en la llamada —el código declara la intención y LiteLLM
+descarta lo que el proveedor elegido no soporta— en vez de borrar `temperature`, que sí
+aplican OpenAI, Groq, Anthropic y Ollama. Con el modelo mal elegido o sin `drop_params`, el
+agente devuelve `llm_error` en **todas** las preguntas.
 
 ### Las tools
 
@@ -411,7 +418,13 @@ docker compose run --rm -e RUN_MIGRATIONS=0 -e LLM_API_KEY=... -v "$PWD/backend:
 ```
 
 Sin `--live` valida el eval set contra la base: si un caso "grounded" no tiene filas detrás, el eval
-set miente y el score no significaría nada. Puntúa tres cosas por caso: veredicto (fundamentar /
+set miente y el score no significaría nada.
+
+`--live` espera `--delay` segundos entre casos (15 por defecto) a propósito: el free tier de
+Gemini aguanta **2 a 4 pedidos por minuto**, y un `429` no es una falla del agente. Sin
+espaciado, los nueve casos vuelven `llm_error (RateLimitError)` y el score da cero por un
+motivo que no tiene nada que ver con lo que se quiere medir. Con clave paga o con Groq el
+límite desaparece. Puntúa tres cosas por caso: veredicto (fundamentar /
 abstenerse / pedir aclaración), tool usada, y —en agregados— que un número de la respuesta coincida
 con el que tiene la base dentro de tolerancia. Ese último es el único que una respuesta bien escrita
 no puede satisfacer por casualidad.
@@ -425,7 +438,7 @@ Ver `env.example` para el catálogo completo con comentarios. Las que importan:
 | Variable | Default | Para qué |
 | --- | --- | --- |
 | `OPENWEATHER_API_KEY` | vacío | Sin key: histórico desde DB, `db_fallback` |
-| `LLM_MODEL` | `gemini/gemini-2.0-flash` | Proveedor del agente, sin tocar código |
+| `LLM_MODEL` | `gemini/gemini-3.6-flash` | Proveedor del agente, sin tocar código |
 | `LLM_API_KEY` | vacío | Credencial del LLM, sólo backend |
 | `WEATHER_FETCH_INTERVAL_SECONDS` | 30 | TTL de cache = dedupe = intervalo de beat (la ventana única) |
 | `WEATHER_ERROR_CACHE_TTL_SECONDS` | 15 | Cuánto se evita reintentar un proveedor caído |

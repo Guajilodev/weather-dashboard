@@ -1,7 +1,7 @@
 """The agent loop: LiteLLM + typed tools + structural abstention.
 
 Why LiteLLM and not a provider SDK: `LLM_MODEL` in the environment is the only
-thing that selects a provider. `gemini/gemini-2.0-flash`, `groq/llama-3.3-70b`,
+thing that selects a provider. `gemini/gemini-3.6-flash`, `groq/llama-3.3-70b`,
 `openai/gpt-4o-mini`, `ollama/llama3.1` are all the same code path. There is no
 import to change and no vendor lock-in, which is exactly what the brief asks for.
 
@@ -130,6 +130,15 @@ def _completion(messages: list[dict[str, Any]], *, tools: list[dict] | None = No
     kwargs: dict[str, Any] = {
         "model": settings.LLM_MODEL,
         "messages": messages,
+        # The code states intent; LiteLLM drops what the chosen provider cannot
+        # take. Without this, Gemini 3.x rejects the whole call with
+        # UnsupportedParamsError because it does not accept `temperature` --
+        # and the failure is a 400-shaped exception, not a degraded answer, so
+        # the agent would report llm_error for every single question.
+        #
+        # Deleting `temperature` here would "fix" Gemini and silently lose the
+        # setting for OpenAI, Groq, Anthropic and Ollama, which do accept it.
+        "drop_params": True,
         "temperature": settings.LLM_TEMPERATURE,
         "max_tokens": settings.LLM_MAX_OUTPUT_TOKENS,
         "timeout": settings.LLM_TIMEOUT_SECONDS,

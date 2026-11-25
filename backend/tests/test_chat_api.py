@@ -34,7 +34,7 @@ def fake_answer(monkeypatch):
         run = AgentRun.objects.create(
             conversation=conversation,
             message=message,
-            model="gemini/gemini-2.0-flash",
+            model="gemini/gemini-3.6-flash",
             status=AgentRun.Status.OK,
             iterations=1,
             latency_ms=42,

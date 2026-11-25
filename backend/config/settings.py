@@ -205,7 +205,7 @@ CELERY_BEAT_SCHEDULE = {
 # ---------------------------------------------------------------------------
 # Assistant (Part B)
 # ---------------------------------------------------------------------------
-LLM_MODEL = env_str("LLM_MODEL", "gemini/gemini-2.0-flash")
+LLM_MODEL = env_str("LLM_MODEL", "gemini/gemini-3.6-flash")
 LLM_API_KEY = env_str("LLM_API_KEY", "")
 LLM_TIMEOUT_SECONDS = env_float("LLM_TIMEOUT_SECONDS", 30.0)
 LLM_MAX_TOOL_ITERATIONS = env_int("LLM_MAX_TOOL_ITERATIONS", 4)

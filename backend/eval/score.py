@@ -28,6 +28,7 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -194,7 +195,7 @@ def score_case(case: dict[str, Any], answer: str, tool_calls: list[dict[str, Any
     }
 
 
-def run_live(case: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+def run_live(case: dict[str, Any]) -> tuple[str, list[dict[str, Any]], str, str]:
     conversation = Conversation.objects.create(title=f"eval:{case['id']}")
     Message.objects.create(
         conversation=conversation, role=Message.Role.USER, content=case["question"]
@@ -211,8 +212,9 @@ def run_live(case: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
         }
         for call in run.tool_calls.all()
     ]
+    status, error = run.status, run.error
     conversation.delete()
-    return message.content, tool_calls
+    return message.content, tool_calls, status, error
 
 
 def main() -> int:
@@ -221,6 +223,17 @@ def main() -> int:
         "--live",
         action="store_true",
         help="Run the real agent. Requires LLM_API_KEY. Without it, only the eval set is validated.",
+    )
+    parser.add_argument(
+        "--delay",
+        type=float,
+        default=15.0,
+        help=(
+            "Seconds between live cases. Free LLM tiers rate-limit a burst of "
+            "requests -- measured at 2-4 requests per minute on the free Gemini "
+            "tier -- and a 429 is not a model failure. Without spacing, the whole "
+            "run scores zero for a reason that has nothing to do with the agent."
+        ),
     )
     args = parser.parse_args()
 
@@ -242,9 +255,14 @@ def main() -> int:
         print("Dry run OK. Re-run with --live (and LLM_API_KEY set) to score real answers.")
         return 0
 
-    for case in cases:
-        answer_text, tool_calls = run_live(case)
-        results.append(score_case(case, answer_text, tool_calls))
+    for index, case in enumerate(cases):
+        if index:
+            time.sleep(max(0.0, args.delay))
+        answer_text, tool_calls, run_status, run_error = run_live(case)
+        row = score_case(case, answer_text, tool_calls)
+        row["run_status"] = run_status
+        row["run_error"] = run_error
+        results.append(row)
 
     print()
     header = f"{'case':34} {'verdict':10} {'tools':6} {'ground':7} {'result':7}"
@@ -258,7 +276,11 @@ def main() -> int:
             f"{'PASS' if row['passed'] else 'FAIL':7}"
         )
         if not row["passed"]:
-            print(f"    expected={row['expected_value']} tools={row['called_tools']}")
+            print(
+                f"    run={row['run_status']}"
+                + (f" ({row['run_error']})" if row["run_error"] else "")
+                + f" expected={row['expected_value']} tools={row['called_tools']}"
+            )
             print(f"    answer={row['answer'][:200]}")
 
     total = len(results)
