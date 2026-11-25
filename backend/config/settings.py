@@ -205,11 +205,11 @@ CELERY_BEAT_SCHEDULE = {
 # ---------------------------------------------------------------------------
 # Assistant (Part B)
 # ---------------------------------------------------------------------------
-LLM_MODEL = env_str("LLM_MODEL", "gemini/gemini-3.6-flash")
+LLM_MODEL = env_str("LLM_MODEL", "groq/openai/gpt-oss-20b")
 LLM_API_KEY = env_str("LLM_API_KEY", "")
 LLM_TIMEOUT_SECONDS = env_float("LLM_TIMEOUT_SECONDS", 30.0)
 LLM_MAX_TOOL_ITERATIONS = env_int("LLM_MAX_TOOL_ITERATIONS", 4)
-LLM_MAX_OUTPUT_TOKENS = env_int("LLM_MAX_OUTPUT_TOKENS", 800)
+LLM_MAX_OUTPUT_TOKENS = env_int("LLM_MAX_OUTPUT_TOKENS", 1500)
 LLM_TEMPERATURE = env_float("LLM_TEMPERATURE", 0.0)
 # Tool payloads are truncated before being persisted and before being shown to
 # the model again, which keeps runs bounded and avoids leaking long blobs.

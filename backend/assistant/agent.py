@@ -1,7 +1,7 @@
 """The agent loop: LiteLLM + typed tools + structural abstention.
 
 Why LiteLLM and not a provider SDK: `LLM_MODEL` in the environment is the only
-thing that selects a provider. `gemini/gemini-3.6-flash`, `groq/llama-3.3-70b`,
+thing that selects a provider. `groq/openai/gpt-oss-120b`, `groq/llama-3.3-70b`,
 `openai/gpt-4o-mini`, `ollama/llama3.1` are all the same code path. There is no
 import to change and no vendor lock-in, which is exactly what the brief asks for.
 

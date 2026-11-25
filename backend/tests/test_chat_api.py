@@ -34,7 +34,7 @@ def fake_answer(monkeypatch):
         run = AgentRun.objects.create(
             conversation=conversation,
             message=message,
-            model="gemini/gemini-3.6-flash",
+            model="groq/openai/gpt-oss-120b",
             status=AgentRun.Status.OK,
             iterations=1,
             latency_ms=42,

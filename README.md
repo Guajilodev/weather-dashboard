@@ -320,8 +320,8 @@ conviven en la misma tabla y las distinguís por `source`: las nuevas llegan com
 proveedor es cambiar una línea del entorno, sin tocar código:
 
 ```env
-LLM_MODEL=gemini/gemini-3.6-flash          # modelo usado por defecto
-# LLM_MODEL=groq/llama-3.3-70b-versatile
+LLM_MODEL=groq/openai/gpt-oss-20b          # modelo usado por defecto
+# LLM_MODEL=groq/openai/gpt-oss-20b
 # LLM_MODEL=openai/gpt-4o-mini
 # LLM_MODEL=anthropic/claude-3-5-haiku-20241022
 # LLM_MODEL=ollama/llama3.1                # local, sin key
@@ -438,7 +438,7 @@ Ver `env.example` para el catálogo completo con comentarios. Las que importan:
 | Variable | Default | Para qué |
 | --- | --- | --- |
 | `OPENWEATHER_API_KEY` | vacío | Sin key: histórico desde DB, `db_fallback` |
-| `LLM_MODEL` | `gemini/gemini-3.6-flash` | Proveedor del agente, sin tocar código |
+| `LLM_MODEL` | `groq/openai/gpt-oss-20b` | Proveedor del agente, sin tocar código |
 | `LLM_API_KEY` | vacío | Credencial del LLM, sólo backend |
 | `WEATHER_FETCH_INTERVAL_SECONDS` | 30 | TTL de cache = dedupe = intervalo de beat (la ventana única) |
 | `WEATHER_ERROR_CACHE_TTL_SECONDS` | 15 | Cuánto se evita reintentar un proveedor caído |
