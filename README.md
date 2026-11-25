@@ -275,11 +275,28 @@ Detalles que evitan bugs concretos:
 | --- | --- |
 | SQL injection | **ORM exclusivamente**. No hay una sola consulta concatenada; el único SQL crudo es el lock de asesoría, con sentencia fija y parámetro ligado |
 | XSS | React escapa por defecto; no se usa `dangerouslySetInnerHTML`; `X-Content-Type-Options: nosniff` y `X-Frame-Options: DENY` en nginx |
-| CSRF | `CsrfViewMiddleware` activo, cookie + `X-CSRFToken` (misma origen, así que funciona de verdad en vez de estar desactivado) |
+| CSRF | `CsrfViewMiddleware` activo, cookie + `X-CSRFToken`, y **enforzado explícitamente en la API** vía `config/api.py` (ver nota abajo) |
 | CSV injection | Las celdas que empiezan con `=`, `+`, `-`, `@` se prefijan con `'` antes de escribirlas |
 | Cross-site WebSocket hijacking | `AllowedHostsOriginValidator` en el consumer |
 | Input validation | Ciudad con allow-list de caracteres (`^[A-Za-zÀ-ÿ0-9\s.'-]{2,80}$`), fechas ISO-8601, `page_size` tope 100, máximo 3 ciudades, body limitado a 1 MB |
 | Secretos | Sólo en el backend. `env.example` sin valores reales. En errores del LLM se persiste **sólo el nombre de la clase** de la excepción: los errores de proveedor pueden repetir headers, y ahí va la API key |
+
+### Nota sobre CSRF: el middleware no alcanza con DRF
+
+`APIView.as_view()` envuelve cada vista con `csrf_exempt`, y DRF sólo aplica CSRF a través de
+`SessionAuthentication`. Como este proyecto no tiene autenticación
+(`DEFAULT_AUTHENTICATION_CLASSES = []`), `CsrfViewMiddleware` **nunca corría sobre la API**: un
+`POST` sin token respondía `201`.
+
+Por eso todas las vistas heredan de `CsrfProtectedAPIView` (`config/api.py`), que reaplica
+`csrf_protect` sobre `dispatch`. Los rechazos los renderiza `config/views.py::csrf_failure` vía
+`CSRF_FAILURE_VIEW`, para que un 403 mantenga el mismo envelope JSON que el resto de los errores.
+
+Sin autenticación no hay credencial ambiente que secuestrar, así que esto es defensa en profundidad
+y no el cierre de un agujero abierto: es barato, el cliente ya manda el token, y el día que se agregue
+autenticación la protección ya está puesta. Hay tests que lo fijan con
+`Client(enforce_csrf_checks=True)` — el cliente de test de Django por defecto **no** valida CSRF, y
+así es como una protección ausente sobrevive a una suite en verde.
 
 ---
 

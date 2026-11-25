@@ -58,6 +58,9 @@ CSRF_TRUSTED_ORIGINS = env_list(
     "DJANGO_CSRF_TRUSTED_ORIGINS",
     "http://localhost:8080,http://127.0.0.1:8080",
 )
+# A rejected CSRF token must answer with the same JSON envelope as every other
+# error, not with Django's default HTML page: the client has one error path.
+CSRF_FAILURE_VIEW = "config.views.csrf_failure"
 
 # nginx terminates the browser connection and proxies to Daphne.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

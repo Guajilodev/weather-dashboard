@@ -24,7 +24,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET
 from rest_framework.request import Request
 from rest_framework.response import Response
-from rest_framework.views import APIView
+from config.api import CsrfProtectedAPIView
 
 from weather import queries
 from weather.models import WeatherData
@@ -46,7 +46,7 @@ logger = logging.getLogger("weather.api")
 # ---------------------------------------------------------------------------
 # GET /api/weather/
 # ---------------------------------------------------------------------------
-class WeatherListView(APIView):
+class WeatherListView(CsrfProtectedAPIView):
     """Paginated history.
 
     The paginator returns DRF's standard {count, next, previous, results}, and
@@ -167,7 +167,7 @@ def weather_export_csv(request: HttpRequest) -> StreamingHttpResponse | JsonResp
 # ---------------------------------------------------------------------------
 # GET /api/dashboard-data/
 # ---------------------------------------------------------------------------
-class DashboardDataView(APIView):
+class DashboardDataView(CsrfProtectedAPIView):
     """Everything the dashboard needs, in one round trip.
 
     Two cities means two snapshots, one downsampled series and one aggregate set.
@@ -246,7 +246,7 @@ class DashboardDataView(APIView):
 # ---------------------------------------------------------------------------
 # GET /api/cities/
 # ---------------------------------------------------------------------------
-class CitiesView(APIView):
+class CitiesView(CsrfProtectedAPIView):
     """City picker source.
 
     Free-text city entry would push a typo straight into an external API call and
@@ -265,7 +265,7 @@ class CitiesView(APIView):
 # ---------------------------------------------------------------------------
 # GET /api/health/deps/
 # ---------------------------------------------------------------------------
-class HealthDepsView(APIView):
+class HealthDepsView(CsrfProtectedAPIView):
     """Dependency report for humans and for the degraded-mode demo.
 
     The external provider is deliberately not called here: a health check that
@@ -331,7 +331,7 @@ class HealthDepsView(APIView):
 # GET /api/csrf/
 # ---------------------------------------------------------------------------
 @method_decorator(ensure_csrf_cookie, name="dispatch")
-class CsrfView(APIView):
+class CsrfView(CsrfProtectedAPIView):
     """Hands the browser the CSRF cookie before its first mutating request."""
 
     def get(self, request: Request) -> Response:
