@@ -37,11 +37,32 @@ export function foldAccents(value: string): string {
     .trim();
 }
 
+/**
+ * Locale-aware fixed-point number.
+ *
+ * `toFixed()` always emits a dot, which in a Spanish UI reads as a thousands
+ * separator: "1.500" looks like fifteen hundred and "20.5" looks like twenty
+ * thousand five hundred. The browser has the right rules already; use them
+ * instead of hand-rolling a replace.
+ */
+export function formatNumber(
+  value: number | null | undefined,
+  precision: number,
+): string {
+  if (value === null || value === undefined || Number.isNaN(value)) {
+    return "—";
+  }
+  return value.toLocaleString("es-AR", {
+    minimumFractionDigits: precision,
+    maximumFractionDigits: precision,
+  });
+}
+
 export function formatMetric(value: number | null | undefined, metric: Metric): string {
   if (value === null || value === undefined || Number.isNaN(value)) {
     return "—";
   }
-  return `${value.toFixed(METRIC_PRECISION[metric])}${METRIC_UNITS[metric]}`;
+  return `${formatNumber(value, METRIC_PRECISION[metric])}${METRIC_UNITS[metric]}`;
 }
 
 export function formatDateTime(value: string | number): string {
@@ -66,5 +87,5 @@ export function formatAge(seconds: number | null | undefined): string {
   if (age < 3600) {
     return `hace ${Math.floor(age / 60)} min`;
   }
-  return `hace ${(age / 3600).toFixed(1)} h`;
+  return `hace ${formatNumber(age / 3600, 1)} h`;
 }

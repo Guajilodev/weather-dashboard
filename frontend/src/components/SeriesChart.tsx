@@ -121,7 +121,10 @@ export default function SeriesChart({ cities, data, loading }: Props) {
                 domain={["dataMin", "dataMax"]}
                 tickFormatter={(value: number) => formatClock(value)}
                 tick={{ fontSize: 11 }}
-                minTickGap={28}
+                // 28px is fine on a wide screen and unreadable at 360px, where five
+                // HH:mm labels collide into noise. The gap is what decides how many
+                // ticks survive, so it has to scale with the label, not the chart.
+                minTickGap={56}
               />
               <YAxis tick={{ fontSize: 11 }} width={52} domain={["auto", "auto"]} />
               <Tooltip

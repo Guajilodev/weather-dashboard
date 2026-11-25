@@ -1,7 +1,7 @@
 import { CloudOutlined, DashboardOutlined, FireOutlined, InboxOutlined } from "@ant-design/icons";
 import { Button, Card, Col, Divider, Empty, Row, Skeleton, Space, Statistic, Typography } from "antd";
 
-import { formatAge, formatDateTime, formatMetric } from "../lib/format";
+import { formatAge, formatDateTime, formatMetric, formatNumber } from "../lib/format";
 import type { DashboardCity, DashboardData } from "../lib/types";
 import SourceBadge from "./SourceBadge";
 
@@ -110,7 +110,7 @@ export default function CityCards({ cities, slots, data, loading, onRetry }: Pro
                     <Statistic
                       title="Temperatura"
                       value={item.current.temperature}
-                      precision={1}
+                      formatter={(value) => formatNumber(Number(value), 1)}
                       suffix="°C"
                       prefix={<FireOutlined style={{ color: "#d46b08" }} />}
                     />
@@ -119,7 +119,7 @@ export default function CityCards({ cities, slots, data, loading, onRetry }: Pro
                     <Statistic
                       title="Humedad"
                       value={item.current.humidity}
-                      precision={0}
+                      formatter={(value) => formatNumber(Number(value), 0)}
                       suffix="%"
                       prefix={<CloudOutlined style={{ color: "#2f6fed" }} />}
                     />
@@ -128,7 +128,7 @@ export default function CityCards({ cities, slots, data, loading, onRetry }: Pro
                     <Statistic
                       title="Viento"
                       value={item.current.wind_speed}
-                      precision={1}
+                      formatter={(value) => formatNumber(Number(value), 1)}
                       suffix="m/s"
                       prefix={<DashboardOutlined style={{ color: "#13a8a8" }} />}
                     />

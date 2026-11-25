@@ -372,8 +372,11 @@ componente.
 # backend: 58 tests
 docker compose run --rm -e RUN_MIGRATIONS=0 -v "$PWD/backend:/app" backend pytest
 
-# frontend: 63 tests
+# frontend: 63 tests (Node, sin navegador)
 cd frontend && pnpm test
+
+# navegador real: 30 tests (15 × Firefox + Chromium) contra el stack levantado
+cd frontend && pnpm test:e2e
 ```
 
 Backend --- cubren, entre otras cosas: el contrato `count`/`next` de la paginación, el tope de
@@ -386,8 +389,19 @@ test de Django no valida CSRF por defecto.
 Frontend --- vitest, sin navegador: reconciliación de mensajes, reglas de 2000 caracteres, namespacing
 de las claves de cache, los siete estados de un run, la allowlist y deny-list de argumentos de tools
 (el límite que mantiene credenciales fuera de la pantalla), y markup renderizado con
-`react-dom/server` para cada estado. No cubren layout ni métricas visuales: eso se mira en el
-navegador.
+`react-dom/server` para cada estado.
+
+Navegador --- Playwright sobre Firefox y Chromium contra el stack real (nginx incluido): que la tabla
+pagine **contra el backend** (observando el request `page=2`), que el filtro viaje en la query, que el
+link de CSV lleve los filtros activos, que el gráfico dibuje dos líneas, que la selección sobreviva al
+reload, que el POST del chat pase el CSRF **desde un navegador de verdad**, que el agente sin
+configurar lo diga en vez de inventar, y que a 360 px no haya overflow horizontal. Además escribe
+capturas en `/tmp/ui-shots/` para revisar el resultado a ojo.
+
+Esa última parte es la que faltaba: sin navegador, "responsive" y "se ve bien" eran afirmaciones sin
+evidencia. Corriendo Playwright aparecieron dos defectos reales que ninguna otra suite podía ver ---los
+decimales de las cards los formateaba AntD con punto en una UI en español, y los ticks del eje X se
+pisaban a 360 px--- más un locator mío que era un falso positivo.
 
 Eval set del agente (9 casos, bonus):
 
