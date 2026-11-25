@@ -205,3 +205,21 @@ de Docker: migraciones aplicadas desde cero (`assistant.0001_initial`, `weather.
 200, CSV en `text/csv`, handshake WebSocket en `101`, y el beat emitiendo tick con el worker
 ejecutándolo (`refresh tick done cities=2 created=0 skipped=0 failed=2` — los dos fallos son el
 proveedor sin key, que es el estado esperado).
+
+**L24** — Revisión nativa (RDD `on`): el assess del rango completo dio `reviewDue: true` por riesgo alto
+(13.586 líneas, 111 archivos), y el único `reason` que eleva el tier es `backend/entrypoint.sh`
+(modo ejecutable + proceso shell). Se intentó revisar y **el proveedor no lo admite**:
+
+| Candidato | Resultado |
+| --- | --- |
+| `master..HEAD` (14 commits, 13.586 líneas) | `lens_context_budget_exceeded` |
+| slice de infraestructura `94ae5c7` (5.635 líneas, con el lockfile commiteado) | `lens_context_budget_exceeded`, incluso con 1 lente |
+| slice del pipeline de clima `69b1838` (649 líneas) | `medium`, `reviewDue: false` |
+| slice de API de chat + CSRF `10e364f` (799 líneas) | `medium`, `reviewDue: false` |
+
+En todos los casos `mutation_performed: none`: no se creó authority, así que no hay lease que
+abandonar ni nada que reparar. La conclusión honesta es que **la revisión nativa no es ejecutable sobre
+este entregable**: el único slice que la ruta marca como debido es el de infraestructura, y ese
+candidato incluye un lockfile de 5.341 líneas que por sí solo excede el presupuesto. La rama queda en
+commits de unidad de trabajo, así que un revisor puede pedir la revisión de un slice acotado cuando
+exista uno por debajo del presupuesto.
