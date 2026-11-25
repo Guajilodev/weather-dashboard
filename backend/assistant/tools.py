@@ -141,6 +141,11 @@ class ToolResult:
             summary["requires_clarification"] = True
         if "value" in self.data:
             summary["value"] = self.data["value"]
+            # The unit travels with the number. Without it the UI can only render
+            # a bare 21.4, and a temperature without °C is a different kind of
+            # wrong from a temperature that is missing.
+            if "unit" in self.data:
+                summary["unit"] = self.data["unit"]
         if self.data.get("rows"):
             # A handful of rows is enough for a human to confirm grounding; the
             # full set stays in the conversation stream only.

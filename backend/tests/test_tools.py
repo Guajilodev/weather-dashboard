@@ -169,5 +169,13 @@ def test_tool_summary_is_sanitised_and_small(history):
     summary = result.to_summary()
 
     assert summary["row_count"] == 3
-    assert set(summary) <= {"filters", "row_count", "error", "requires_clarification", "value", "sample_rows"}
+    assert set(summary) <= {
+        "filters",
+        "row_count",
+        "error",
+        "requires_clarification",
+        "value",
+        "unit",
+        "sample_rows",
+    }
     assert len(summary["sample_rows"]) == 3
