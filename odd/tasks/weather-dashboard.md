@@ -93,13 +93,14 @@ agente (qué tools usa y un caso sin datos). Sin mostrar secrets."
 | T4 | S3, S6 | API REST: /weather/ paginado con filtro, /weather/export/ CSV streaming, /dashboard-data/, /cities/, /health/deps/, validación de inputs | inline | 69b1838 |
 | T5 | S5, S6 | Channels: ASGI/Daphne, consumer con AllowedHostsOriginValidator, grupo weather, broadcast al insertar | inline | 69b1838 |
 | T6 | S5, S15 | Celery: worker + beat, modelo TrackedCity, tarea de refresco cada 30s de ciudades observadas | inline | 69b1838 |
-| T7 | S7 | Frontend base: Vite + AntD + TanStack Query, layout responsive, selectores de dos ciudades, cards comparativas | worker | pending |
-| T8 | S7, S3 | Frontend tabla: AntD Table con paginación server-side, filtro por ciudad, export CSV | worker | pending |
-| T9 | S7, S5 | Frontend gráficos + WebSocket con reconexión + badges de modo degradado | worker | pending |
-| T10 | S9, S10, S11, S12 | Agente backend: modelos Conversation/Message/AgentRun/ToolCall, tools tipadas, loop LiteLLM acotado, abstención forzada, endpoint de chat | inline | pending |
+| T7 | S7 | Frontend base: Vite + AntD + TanStack Query, layout responsive, selectores de dos ciudades, cards comparativas | worker | 7a80278 |
+| T8 | S7, S3 | Frontend tabla: AntD Table con paginación server-side, filtro por ciudad, export CSV | worker | 7a80278 |
+| T9 | S7, S5 | Frontend gráficos + WebSocket con reconexión + badges de modo degradado | worker | 7a80278 |
+| T10 | S9, S10, S11, S12 | Agente backend: modelos Conversation/Message/AgentRun/ToolCall, tools tipadas, loop LiteLLM acotado, abstención forzada, endpoint de chat | inline+worker | 75366fc, 10e364f |
 | T11 | S13, S12 | Frontend chat: historial, input, estado del run, panel de tool calls, persistencia al recargar | worker | pending |
-| T12 | S15 | Tests de API y tools, eval set (5-10 preguntas) + script de score, seed de datos | inline | pending |
-| T13 | S14 | README completo + diagrama de arquitectura + tiempo invertido | inline | pending |
+| T1b | S8 | Migración del frontend de npm a pnpm con política de cadena de suministro | inline | 1be2f21 |
+| T12 | S15 | Tests de API y tools, eval set (5-10 preguntas) + script de score, seed de datos | inline | dbd1993, 1cca3af |
+| T13 | S14 | README completo + diagrama de arquitectura + tiempo invertido | inline | b5b96df |
 
 ## Log
 
@@ -150,3 +151,39 @@ generaba links de paginación a `http://localhost/...` cuando el navegador está
 
 **L14** — `/api/dashboard-data/` incluye `provider_configured` para que la UI distinga "nadie configuró una
 API key" de "el proveedor está caído": ambos casos dan `source=db_fallback` pero significan cosas distintas.
+
+**L15** — Migración del frontend de npm a pnpm (pedido del usuario, no del enunciado): hoisting
+aislado, lifecycle scripts bloqueados por defecto con `allowBuilds` explícito sólo para `esbuild`,
+ventana de cuarentena de 24h (`minimum-release-age`) y `frozen-lockfile`. Detalle que costó: **pnpm 11
+renombró la clave de aprobación** de `onlyBuiltDependencies` (10.x) a `allowBuilds`; con la vieja, pnpm
+la ignora en silencio. Además Corepack en Docker necesita `COREPACK_ENABLE_DOWNLOAD_PROMPT=0` porque no
+hay TTY.
+
+**L16** — Bug de seguridad encontrado **por verificación en runtime, no por revisión de código**: un
+`POST /api/chat/messages/` sin token CSRF respondía **201**. Causa estructural: `APIView.as_view()`
+envuelve toda vista con `csrf_exempt` y DRF sólo aplica CSRF vía `SessionAuthentication`; sin
+autenticación, `CsrfViewMiddleware` nunca corría sobre la API. Corregido con `CsrfProtectedAPIView`
+(`config/api.py`) + `CSRF_FAILURE_VIEW` para que el 403 mantenga el envelope JSON. Los tests usan
+`Client(enforce_csrf_checks=True)` porque el cliente de test de Django **no** valida CSRF por defecto:
+así es como una protección ausente sobrevive a una suite en verde.
+
+**L17** — Defecto de orquestación: el primer despacho del worker de backend se bloqueó porque el harness
+inyectó rutas de skill inexistentes (`~/.claude/skills/gentle-ai-coding`, `gentle-review`). Se
+re-despachó con un waiver explícito (`skill_resolution: none`) sin cambiar el alcance del trabajo.
+
+**L18** — Deviaciones aceptadas del worker de la API de chat: `POST /messages/` devuelve el objeto
+conversación completo (superset útil para el sidebar), la derivación de título aplica también a
+conversaciones vacías creadas explícitamente, `conversation_id` inexistente responde 404, y
+`GET /conversations/` no está paginado pero conserva la clave `results` de DRF. Las cuatro son
+razonables y quedan como contrato.
+
+**L19** — El bundle del frontend salía como un único chunk de 1.6 MB. Se separó antd (~1.1 MB) y
+recharts (432 kB) de los 66 kB propios. Se probó un split por ruta de paquete y produjo
+`Circular chunk: antd -> vendor -> antd`, así que se usa la agrupación explícita. El límite de tamaño
+de chunk se sube a 1200 kB **con comentario**: el peso de Ant Design es un trade-off declarado, no algo
+que la config esconde.
+
+**L20** — Pendiente y declarado como tal: (a) la actualización en vivo del dashboard no está
+**observada visualmente** — sin `OPENWEATHER_API_KEY` no se insertan filas nuevas; sí está probado el
+broadcast desde el contenedor vivo y el push en un test con `WebsocketCommunicator` sobre el ASGI real;
+(b) el eval set del agente corrió en dry-run, no `--live`, por falta de key.
