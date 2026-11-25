@@ -1,0 +1,422 @@
+# Weather Dashboard · Prueba Técnica Advanced Developer 1
+
+Dashboard full stack que compara el clima de dos ciudades con cache Redis, histórico en
+PostgreSQL, actualización en tiempo real por WebSocket y un chat con agente sobre el histórico
+usando tools tipadas.
+
+**Parte A completa + Parte B (bonus).** Todo se levanta con un comando.
+
+```bash
+cp env.example .env      # opcional: sin .env también levanta
+docker compose up --build
+```
+
+| Servicio | URL |
+| --- | --- |
+| Dashboard | http://localhost:8080 |
+| API | http://localhost:8080/api/ |
+| WebSocket | ws://localhost:8080/ws/weather/ |
+| Backend directo (debug) | http://localhost:8000/api/health/ |
+
+Sin `.env` la aplicación levanta igual: usa el histórico en base de datos y lo reporta como
+`source="db_fallback"`. Para datos en vivo alcanza con poner `OPENWEATHER_API_KEY` y reiniciar.
+Para el chat, `LLM_API_KEY`.
+
+---
+
+## Verificación rápida
+
+```bash
+curl -s localhost:8080/api/health/deps/ | jq        # postgres, redis, openweather, pipeline
+curl -s 'localhost:8080/api/cities/' | jq
+curl -s 'localhost:8080/api/weather/?city=Madrid&page=1&page_size=3' | jq '.count, .next'
+curl -s 'localhost:8080/api/dashboard-data/?cities=Madrid,Lima' | jq '.cities[].current.source'
+curl -sI 'localhost:8080/api/weather/export/?city=Madrid' | grep -i content-disposition
+```
+
+---
+
+## Arquitectura
+
+```
+                        ┌───────────────────────────────────────────┐
+   Navegador            │  frontend (nginx)                         │
+   ──────────▶          │  · sirve el build de Vite                 │
+                        │  · proxy /api/*  ──▶ backend:8000         │
+                        │  · proxy /ws/*   ──▶ backend:8000 (WS)    │
+                        └───────────────────┬───────────────────────┘
+                                            │  misma origen ⇒ sin CORS
+                        ┌───────────────────▼───────────────────────┐
+                        │  backend (Daphne, ASGI)                   │
+                        │  Django 6 · DRF · Channels 4              │
+                        │                                           │
+                        │  weather/services/snapshots.py  ← orquesta│
+                        │  weather/queries.py             ← agrega  │
+                        │  weather/consumers.py           ← WS      │
+                        │  assistant/agent.py + tools.py  ← Parte B │
+                        └───────┬───────────────┬───────────────────┘
+                                │               │
+                     ┌──────────▼─────┐  ┌──────▼─────────┐
+                     │ redis          │  │ postgres       │
+                     │ db0 cache      │  │ histórico      │
+                     │ db1 channels   │  │ chat + runs    │
+                     │ db2 celery     │  │                │
+                     └──────────▲─────┘  └──────▲─────────┘
+                                │               │
+                     ┌──────────┴───────────────┴─────────┐
+                     │  worker + beat (Celery)            │
+                     │  refresca ciudades observadas c/30s│
+                     └────────────────┬───────────────────┘
+                                      │
+                                OpenWeather API
+```
+
+### Flujo de una lectura del dashboard
+
+1. El navegador pide `GET /api/dashboard-data/?cities=Madrid,Lima` a nginx (una sola llamada).
+2. Django marca ambas ciudades en `TrackedCity` — **esto es lo que habilita el tiempo real**.
+3. Por cada ciudad resuelve el snapshot: cache Redis → fila reciente en DB → API externa.
+4. Agrega y downsamplea la serie en SQL (`bucket = ventana/180`) y devuelve todo junto.
+5. En paralelo, cada 30s Celery beat refresca las ciudades marcadas, inserta filas nuevas y las
+   emite por el grupo `weather`; el WebSocket las empuja a todas las pestañas abiertas.
+
+---
+
+## Decisiones y trade-offs
+
+Cada decisión con su alternativa descartada, porque el *por qué* es lo que se evalúa.
+
+### D1 · El "tiempo real" lo genera el servidor, no el navegador
+
+`TrackedCity` guarda la última vez que alguien pidió una ciudad. Beat refresca cada 30s las
+ciudades pedidas en los últimos 10 minutos y emite el evento.
+
+**Por qué:** la alternativa barata es que el WebSocket *ecoe* lo que el propio request del usuario
+acaba de traer. Eso es un WebSocket decorativo: se detecta en treinta segundos y no demuestra nada.
+**Trade-off:** dos servicios más (worker y beat) y una tabla extra. El `last_requested_at` funciona
+además como política de poda: la ciudad que nadie mira deja de consumir cuota de API sin ningún job
+de limpieza.
+
+Regla que sostiene el sistema (y que está testeada): **el refresco de beat nunca renueva el lease**.
+Si lo hiciera, cada ciudad se auto-renovaría para siempre.
+
+### D2 · Una sola ventana temporal para todo
+
+`WEATHER_FETCH_INTERVAL_SECONDS` (30s) es a la vez TTL de cache, ventana de dedupe de inserts e
+intervalo de beat.
+
+**Por qué:** tres perillas separadas se desincronizan. Con TTL menor que el intervalo, la cache
+siempre vence antes de que llegue el dato nuevo; con TTL mayor, el dashboard muestra datos que ya
+deberían haber sido reemplazados.
+
+### D3 · Redis con tres keyspaces separados
+
+`db0` cache, `db1` channel layer de Channels, `db2` broker Celery.
+
+**Por qué:** compartir `db0` entre cache y channel layer es un bug silencioso: cualquier script de
+limpieza de cache con `KEYS`/`FLUSHDB` se lleva puesta la mensajería de los WebSockets.
+
+### D4 · Misma origen vía nginx, sin CORS
+
+nginx sirve el build y proxya `/api` y `/ws` al backend.
+
+**Consecuencias:** cero configuración de CORS, cero `django-cors-headers`, cero `VITE_API_URL`
+(el frontend nunca hardcodea `localhost:8000`), y CSRF real funcionando con el header `Origin`
+verdadero en vez de desactivado.
+
+### D5 · El modo degradado es visible, no silencioso
+
+Toda respuesta lleva `source`:
+
+| `source` | Significado | Qué muestra la UI |
+| --- | --- | --- |
+| `live` | Se acaba de consultar la API externa | badge verde |
+| `cache` | Cache Redis o fila dentro de la ventana | badge neutro |
+| `db_fallback` | La API falló o no está configurada | badge ámbar + edad del dato |
+
+`/api/dashboard-data/` agrega `provider_configured` para distinguir **"nadie configuró una key"**
+de **"el proveedor está caído"**: los dos dan `db_fallback` pero significan cosas muy distintas.
+
+**Por qué:** un fallback que no se ve no es resiliencia, es un bug esperando a que alguien
+descubra que los números están viejos.
+
+### D6 · Una llamada compuesta en vez de cuatro endpoints
+
+`/api/dashboard-data/` devuelve las dos ciudades, la serie y los agregados juntos.
+
+**Trade-off:** menos granular, y no se puede cachear por ciudad en HTTP. Para este tamaño gana:
+cuatro llamadas significan cuatro oportunidades de mostrar números inconsistentes entre paneles.
+
+### D7 · Downsampling en SQL
+
+24h con datos cada 30s son ~2880 filas por ciudad. La serie se agrupa en Postgres con
+`bucket = epoch / (ventana/180)` y se promedia por bucket.
+
+**Por qué:** mandar 5760 puntos al navegador para dibujar una línea que Recharts va a diezmar no
+es una decisión de diseño, es un desperdicio de ancho de banda y de tiempo de parseo.
+
+### D8 · Serialización explícita
+
+`Decimal` → `float` en serializers, timestamps ISO-8601 con sufijo `Z`.
+
+**Por qué:** DRF serializa `Decimal` como string por defecto. Sin esto, el gráfico recibe
+`"24.10"` y las cuentas del cliente se rompen en silencio.
+
+### D9 · Sin panel de admin ni archivos estáticos
+
+La API es JSON puro (`DEFAULT_RENDERER_CLASSES = [JSONRenderer]`) y no hay `django.contrib.admin`.
+
+**Por qué:** el cliente es React. Un admin implica una historia de estáticos que no aporta nada
+acá y suma superficie. La contra (no hay UI para editar datos a mano) se acepta: el histórico es
+append-only por diseño.
+
+### D10 · `db` y `redis` no publican puertos al host
+
+**Por qué:** publicar 5432/6379 choca con cualquier instancia local y rompe la promesa de "un
+comando y funciona". Se inspeccionan con `docker compose exec`.
+
+---
+
+## Modelo de datos
+
+```python
+class WeatherData(models.Model):
+    city        = models.CharField(max_length=80, db_index=True)
+    temperature = models.DecimalField(max_digits=5, decimal_places=2)
+    humidity    = models.SmallIntegerField()          # 0..100, CHECK en la DB
+    wind_speed  = models.DecimalField(max_digits=5, decimal_places=2)
+    timestamp   = models.DateTimeField(default=timezone.now, db_index=True)
+```
+
+Índice compuesto `(city, timestamp DESC)`: convierte las dos consultas calientes —"última fila de
+esta ciudad" y "histórico paginado de esta ciudad"— en index scans en vez de sequential scans.
+Es literalmente lo que hace que "consultas eficientes" y "paginación" sean verdad.
+
+`TrackedCity(city unique, last_requested_at)`: las ciudades que el dashboard está mirando.
+
+Parte B: `Conversation`, `Message`, `AgentRun`, `ToolCall`.
+
+---
+
+## API
+
+| Método | Ruta | Notas |
+| --- | --- | --- |
+| GET | `/api/weather/?city=&from=&to=&page=&page_size=` | `{count, next, previous, results}`. `count` es el `total` de AntD Table. `page_size` máximo 100 |
+| GET | `/api/weather/export/?city=&from=&to=` | CSV en streaming, `Content-Disposition: attachment` |
+| GET | `/api/dashboard-data/?cities=A,B` | Compuesto: `current`, `stats`, `series`, `degraded`, `provider_configured` |
+| GET | `/api/cities/` | Selector de ciudades (distinct de la DB ∪ tracked) |
+| GET | `/api/health/deps/` | Estado de Postgres, Redis, configuración del proveedor y pipeline |
+| GET | `/api/health/` | Liveness sin dependencias (lo usa el healthcheck de Docker) |
+| GET | `/api/csrf/` | Entrega la cookie CSRF antes del primer POST |
+| WS | `/ws/weather/` | Grupo `weather`; evento `weather.update` |
+| GET/POST | `/api/chat/conversations/` | Listar / crear conversación |
+| GET/DELETE | `/api/chat/conversations/<id>/` | Historial completo con runs y tool calls |
+| POST | `/api/chat/messages/` | `{conversation_id?, content}` → respuesta + evidencia |
+
+**Errores:** todos con la misma forma, `{"error": {"status": N, "detail": ...}}`, normalizada en
+`config/exceptions.py`. El cliente React tiene un solo camino de renderizado de errores.
+
+---
+
+## Resiliencia
+
+Cuatro capas, en orden:
+
+1. **Cache Redis** (`snapshot:{city}`, TTL = frescura restante del dato, no un TTL plano).
+2. **Cache negativo** (`error:{city}`, 15s): si el proveedor está caído o no hay key, no se lo
+   martilla una vez por request. El test lo verifica contando llamadas al proveedor.
+3. **Fila reciente en DB** (< ventana): se sirve sin llamar a la API.
+4. **Fallback a la última fila conocida**, marcada `db_fallback` con `age_seconds`.
+
+Detalles que evitan bugs concretos:
+
+- **Dedupe por ciudad** con lock de asesoría transaccional (`pg_advisory_xact_lock(hashtext(city))`,
+  sentencia fija con parámetro ligado). Sin esto, dos pestañas simultáneas insertan dos filas.
+- **El broadcast ocurre después del commit**: una fila que hace rollback nunca se anuncia.
+- **El fan-out es fire-and-forget**: si Redis se cae, se loguea y el request sigue. La fila ya está
+  persistida y el cliente se recupera por REST.
+- **`expires` = 2× intervalo en beat**: un tick que llega tarde se descarta en vez de acumular cola.
+- **Un reintento, sólo para fallas transitorias**: reintentar un 401, un 404 o un 429 empeora las cosas.
+- **Payload del proveedor validado**: temperatura fuera de rango o humedad imposible se tratan como
+  caída, no se coercionan a un número creíble.
+
+---
+
+## Seguridad (sin autenticación, según el enunciado)
+
+| Vector | Mitigación |
+| --- | --- |
+| SQL injection | **ORM exclusivamente**. No hay una sola consulta concatenada; el único SQL crudo es el lock de asesoría, con sentencia fija y parámetro ligado |
+| XSS | React escapa por defecto; no se usa `dangerouslySetInnerHTML`; `X-Content-Type-Options: nosniff` y `X-Frame-Options: DENY` en nginx |
+| CSRF | `CsrfViewMiddleware` activo, cookie + `X-CSRFToken` (misma origen, así que funciona de verdad en vez de estar desactivado) |
+| CSV injection | Las celdas que empiezan con `=`, `+`, `-`, `@` se prefijan con `'` antes de escribirlas |
+| Cross-site WebSocket hijacking | `AllowedHostsOriginValidator` en el consumer |
+| Input validation | Ciudad con allow-list de caracteres (`^[A-Za-zÀ-ÿ0-9\s.'-]{2,80}$`), fechas ISO-8601, `page_size` tope 100, máximo 3 ciudades, body limitado a 1 MB |
+| Secretos | Sólo en el backend. `env.example` sin valores reales. En errores del LLM se persiste **sólo el nombre de la clase** de la excepción: los errores de proveedor pueden repetir headers, y ahí va la API key |
+
+---
+
+## Datos de seed: son sintéticos, y está dicho
+
+`manage.py seed_weather` genera 24h de histórico determinista (cada 5 minutos por ciudad) para que
+el dashboard sea demostrable sin API key. Es idempotente: no hace nada si la tabla tiene filas, así
+que `docker compose up` puede llamarlo en cada arranque.
+
+**Estas filas no son mediciones.** Las genera este comando y ningún otro camino del sistema produce
+filas así: las reales vienen del proveedor a través de `weather/services`. Si configurás la API key,
+conviven en la misma tabla y las distinguís por `source`: las nuevas llegan como `live`.
+
+---
+
+## Agente y tools (Parte B)
+
+### LiteLLM, sin vendor lock-in
+
+`assistant/agent.py` llama a `litellm.completion(model=settings.LLM_MODEL, ...)`. Cambiar de
+proveedor es cambiar una línea del entorno, sin tocar código:
+
+```env
+LLM_MODEL=gemini/gemini-2.0-flash          # modelo usado por defecto
+# LLM_MODEL=groq/llama-3.3-70b-versatile
+# LLM_MODEL=openai/gpt-4o-mini
+# LLM_MODEL=anthropic/claude-3-5-haiku-20241022
+# LLM_MODEL=ollama/llama3.1                # local, sin key
+```
+
+Las credenciales viven sólo en el proceso backend. Ollama no requiere key; el resto sí.
+
+### Las tools
+
+| Tool | Argumentos (validados con Pydantic, `extra="forbid"`) | Devuelve |
+| --- | --- | --- |
+| `consultar_clima` | `city?`, `date_from?`, `date_to?`, `limit` (1..50) | filas reales con id, más `total_matching` |
+| `calcular_estadistica` | `city`, `metric` ∈ temp/humidity/wind, `aggregation` ∈ avg/min/max, fechas | el valor, la unidad y `samples` |
+
+Lo que las hace defendibles:
+
+- **Sin SQL arbitrario, sin shell, sin URLs libres.** Una tool sólo puede leer `WeatherData`.
+- **Argumentos validados**: un campo no declarado (`{"sql": "DROP TABLE ..."}`) se rechaza; el test
+  lo cubre.
+- **La aritmética es de Postgres**: `Avg`/`Min`/`Max`. El modelo lee un número, nunca lo calcula.
+- **Evidencia en el resultado**: filtros aplicados y cantidad de filas. Es lo que permite citar la
+  fuente en vez de afirmar.
+
+### Abstención forzada por el loop, no por el prompt
+
+Si todas las tools de una ronda devuelven cero filas, el siguiente turno del modelo es **sin tools**
+y con una instrucción explícita de no inventar. Un prompt se puede ignorar; un turno sin tools no
+puede fabricar el resultado de una tool que no llamó.
+
+Si falta un argumento imprescindible (la ciudad), el loop fuerza un turno de aclaración: el agente
+pregunta, no elige una ciudad por defecto.
+
+Además: máximo `LLM_MAX_TOOL_ITERATIONS` rondas (4). Al agotarse, un último turno de texto con lo
+ya confirmado, marcado `iteration_limit` en vez de inventar.
+
+### Trazabilidad
+
+Cada respuesta guarda `AgentRun` (modelo, estado, iteraciones, latencia) y un `ToolCall` por
+invocación (nombre, argumentos, resumen saneado del resultado, conteo, latencia). El frontend muestra
+qué tools se llamaron; el historial sobrevive al recargar porque vive en Postgres, no en el estado del
+componente.
+
+---
+
+## Tests y eval set
+
+```bash
+docker compose run --rm -e RUN_MIGRATIONS=0 -v "$PWD/backend:/app" backend pytest
+# 45 passed
+```
+
+Cubren, entre otras cosas: el contrato `count`/`next` de la paginación, el tope de `page_size`, la
+validación de ciudad, el fallback a DB, el cache negativo (contando llamadas al proveedor), la
+ventana de dedupe, que el beat **no** renueve el lease, que un insert se emita por WebSocket a un
+cliente conectado contra el ASGI real, y las garantías de las tools.
+
+Eval set del agente (9 casos, bonus):
+
+```bash
+docker compose run --rm -e RUN_MIGRATIONS=0 -v "$PWD/backend:/app" backend python eval/score.py
+docker compose run --rm -e RUN_MIGRATIONS=0 -e LLM_API_KEY=... -v "$PWD/backend:/app" backend python eval/score.py --live
+```
+
+Sin `--live` valida el eval set contra la base: si un caso "grounded" no tiene filas detrás, el eval
+set miente y el score no significaría nada. Puntúa tres cosas por caso: veredicto (fundamentar /
+abstenerse / pedir aclaración), tool usada, y —en agregados— que un número de la respuesta coincida
+con el que tiene la base dentro de tolerancia. Ese último es el único que una respuesta bien escrita
+no puede satisfacer por casualidad.
+
+---
+
+## Variables de entorno
+
+Ver `env.example` para el catálogo completo con comentarios. Las que importan:
+
+| Variable | Default | Para qué |
+| --- | --- | --- |
+| `OPENWEATHER_API_KEY` | vacío | Sin key: histórico desde DB, `db_fallback` |
+| `LLM_MODEL` | `gemini/gemini-2.0-flash` | Proveedor del agente, sin tocar código |
+| `LLM_API_KEY` | vacío | Credencial del LLM, sólo backend |
+| `WEATHER_FETCH_INTERVAL_SECONDS` | 30 | TTL de cache = dedupe = intervalo de beat (la ventana única) |
+| `WEATHER_ERROR_CACHE_TTL_SECONDS` | 15 | Cuánto se evita reintentar un proveedor caído |
+| `WEATHER_TRACKED_CITY_WINDOW_MINUTES` | 10 | Cuánto sigue "observada" una ciudad |
+| `WEATHER_SERIES_HOURS` | 24 | Ventana de los gráficos |
+| `LLM_MAX_TOOL_ITERATIONS` | 4 | Tope de rondas de tools |
+| `FRONTEND_PORT` | 8080 | Puerto del host para la UI |
+
+---
+
+## Limitaciones (y qué haría distinto)
+
+- **La API key de OpenWeather y la del LLM son del evaluador.** Sin ellas la app funciona igual pero
+  en modo degradado; está dicho y es visible en la UI, no escondido.
+- **Un grupo de WebSocket para todos.** Con cientos de clientes mirando ciudades disjuntas, el paso
+  siguiente es `weather.{city}`. A esta escala sería sobre-ingeniería.
+- **Sin autenticación**, tal como pide el enunciado. En producción: auth por token, rate limiting por
+  IP en `/api/chat/messages/` (hoy no hay), y `SECURE_*` activados por entorno.
+- **Sin particionado de `WeatherData`.** Con retención de un año y una ciudad cada 30s son ~1M filas
+  por ciudad; ahí tocaría partición por rango de fecha y una política de retención. Hoy el índice
+  compuesto alcanza.
+- **El chat no hace streaming** (era opcional). El run entero tarda un turno de modelo.
+- **No hay Celery para el agente.** El chat es sincrónico por diseño: la respuesta necesita el
+  resultado de las tools, y un job asincrónico sólo agrega una máquina de estados sin mejorar la UX
+  mientras no haya streaming.
+- **El seed es sintético.** Un entorno real arrancaría con la tabla vacía y un primer fetch.
+
+---
+
+## Tiempo real invertido
+
+Sesión única de trabajo asistido. El repositorio quedó registrado en 5 commits entre las
+**08:50 y las 09:01 (hora local)**, sobre una sesión que incluyó además la lectura del enunciado y la
+discusión de arquitectura previa a escribir código.
+
+Distribución aproximada del esfuerzo: arquitectura y decisiones ~15%, backend (servicio, cache,
+API, WS, beat) ~35%, agente y tools ~20%, frontend ~20%, tests y documentación ~10%.
+
+> Nota para quien lea: si el tiempo que declarás vos difiere, mandá tu número — esta sección la
+> escribe el autor, no el repositorio.
+
+---
+
+## Estructura
+
+```
+backend/
+  config/            settings, ASGI, Celery, manejo de errores
+  weather/           dominio climático
+    services/        openweather (cliente), snapshots (orquestación), realtime (fan-out)
+    queries.py       agregación y downsampling en SQL
+    validation.py    reglas compartidas por endpoints y tools
+    tests, urls, views, serializers, consumers, tasks
+  assistant/         agente, tools tipadas, modelos de chat
+  eval/              eval set + script de score
+  tests/             suite de API, snapshots, tools y WebSocket
+frontend/
+  src/lib/api.ts     cliente HTTP único (misma origen, errores normalizados, CSRF)
+  src/components/    dashboard, tabla, gráficos, chat
+  nginx.conf         proxy /api y /ws, headers de seguridad
+odd/tasks/           documento de especificación y trazabilidad del trabajo
+```
