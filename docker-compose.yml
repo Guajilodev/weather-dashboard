@@ -1,0 +1,137 @@
+# =============================================================================
+# Weather Dashboard — stack completo
+#
+#   docker compose up --build
+#
+# Levanta: PostgreSQL, Redis, backend (Django + Daphne), worker y beat de Celery
+# y el frontend servido por nginx (que además proxya /api y /ws al backend).
+#
+# Todas las variables tienen un default funcional: el stack levanta sin crear
+# .env. Para configurar de verdad:
+#     cp env.example .env      # y completar OPENWEATHER_API_KEY / LLM_API_KEY
+#
+# Compose lee .env automáticamente para la interpolación de ${VAR:-default}.
+# =============================================================================
+
+name: weather-dashboard
+
+x-backend-env: &backend-env
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-insecure-development-key-change-me}
+  DJANGO_DEBUG: ${DJANGO_DEBUG:-False}
+  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend,frontend}
+  DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
+  POSTGRES_DB: ${POSTGRES_DB:-weather}
+  POSTGRES_USER: ${POSTGRES_USER:-weather}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-weather_dev_password}
+  POSTGRES_HOST: ${POSTGRES_HOST:-db}
+  POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+  REDIS_HOST: ${REDIS_HOST:-redis}
+  REDIS_PORT: ${REDIS_PORT:-6379}
+  REDIS_CACHE_DB: ${REDIS_CACHE_DB:-0}
+  REDIS_CHANNELS_DB: ${REDIS_CHANNELS_DB:-1}
+  REDIS_CELERY_DB: ${REDIS_CELERY_DB:-2}
+  OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:-}
+  OPENWEATHER_BASE_URL: ${OPENWEATHER_BASE_URL:-https://api.openweathermap.org/data/2.5/weather}
+  OPENWEATHER_TIMEOUT_SECONDS: ${OPENWEATHER_TIMEOUT_SECONDS:-5}
+  OPENWEATHER_UNITS: ${OPENWEATHER_UNITS:-metric}
+  OPENWEATHER_LANG: ${OPENWEATHER_LANG:-es}
+  WEATHER_FETCH_INTERVAL_SECONDS: ${WEATHER_FETCH_INTERVAL_SECONDS:-30}
+  WEATHER_ERROR_CACHE_TTL_SECONDS: ${WEATHER_ERROR_CACHE_TTL_SECONDS:-15}
+  WEATHER_TRACKED_CITY_WINDOW_MINUTES: ${WEATHER_TRACKED_CITY_WINDOW_MINUTES:-10}
+  WEATHER_SERIES_HOURS: ${WEATHER_SERIES_HOURS:-24}
+  WEATHER_SEED_CITIES: ${WEATHER_SEED_CITIES:-Buenos Aires,Madrid,Ciudad de México,Bogotá,Santiago,Lima}
+  LLM_MODEL: ${LLM_MODEL:-gemini/gemini-2.0-flash}
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-30}
+  LLM_MAX_TOOL_ITERATIONS: ${LLM_MAX_TOOL_ITERATIONS:-4}
+  LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-800}
+  LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.0}
+
+x-backend-service: &backend-service
+  build:
+    context: ./backend
+  environment: *backend-env
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-weather}
+      POSTGRES_USER: ${POSTGRES_USER:-weather}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-weather_dev_password}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Deliberately not published to the host: the backend reaches it over the
+    # compose network. Publishing 5432 collides with any local Postgres and
+    # breaks the "one command and it runs" promise. Inspect with:
+    #   docker compose exec db psql -U weather -d weather
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    # Not published either, for the same reason as Postgres. Inspect with:
+    #   docker compose exec redis redis-cli
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  backend:
+    <<: *backend-service
+    environment:
+      <<: *backend-env
+      RUN_MIGRATIONS: "1"
+    command: ["daphne", "-b", "0.0.0.0", "-p", "8000", "config.asgi:application"]
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health/', timeout=5).status == 200 else 1)"
+      interval: 10s
+      timeout: 6s
+      retries: 12
+      start_period: 20s
+
+  worker:
+    <<: *backend-service
+    command: ["celery", "-A", "config", "worker", "--loglevel=info", "--concurrency=2"]
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  beat:
+    <<: *backend-service
+    command: ["celery", "-A", "config", "beat", "--loglevel=info", "--schedule=/tmp/celerybeat-schedule"]
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:

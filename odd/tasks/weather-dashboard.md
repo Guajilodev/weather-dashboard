@@ -1,0 +1,125 @@
+# Weather Dashboard + Agente — Prueba Técnica Advanced Developer 1
+
+Dashboard full stack que compara el clima de dos ciudades con cache Redis, persistencia Postgres,
+WebSocket en tiempo real (Celery beat), export CSV, y un agente con tools tipadas vía LiteLLM.
+Alcance: Parte A completa + Parte B (bonus). Ejecutable con un solo `docker compose up`.
+
+## Specs
+
+**S1 — Funcionalidad obligatoria del dashboard (Parte A).**
+"La aplicación debe permitir: Seleccionar dos ciudades / Consultar y almacenar datos climáticos /
+Visualizar información en un dashboard / Comparar datos en gráficos / Actualizar datos en tiempo real /
+Exportar datos a CSV"
+
+**S2 — Stack y modelo requeridos.**
+"Tecnologías requeridas: Django, Django REST Framework, PostgreSQL, Redis (cache obligatorio), WebSockets
+(Django Channels). Celery opcional y valorado. Modelo principal WeatherData: id, city, temperature, humidity,
+wind_speed, timestamp."
+
+**S3 — API REST mínima.**
+"API REST mínima: GET /weather/ (paginado), GET /weather?city=..., endpoint optimizado /dashboard-data/,
+endpoint de exportación CSV." y "Paginación backend consumida correctamente por el frontend."
+
+**S4 — Integración externa, cache y resiliencia.**
+"Integración con API externa (OpenWeather u otra); manejar errores y caídas." / "Persistencia del histórico
+y consultas eficientes." / "Cache Redis de datos recientes por ciudad con TTL documentado." /
+"Resiliencia: fallback a datos en DB si falla la API externa; logs claros."
+
+**S5 — Tiempo real.**
+"Tiempo real: emitir eventos al insertar datos; canal WebSocket para el frontend."
+
+**S6 — Seguridad sin autenticación.**
+"Seguridad sin autenticación: validación de inputs; prevención básica de SQL injection, XSS y CSRF si aplica."
+
+**S7 — Frontend.**
+"Dashboard: comparación de dos ciudades; cards con temperatura, humedad y viento." / "Tabla de WeatherData
+con paginación backend+frontend y filtro por ciudad." / "Gráficos de series de tiempo y comparación entre
+ciudades." / "Conexión WebSocket y actualización automática de la UI." / "Exportación CSV." /
+"Loading states, manejo de errores y diseño responsive."
+
+**S8 — Infraestructura.**
+"Docker + docker-compose con servicios: backend, frontend, Redis, PostgreSQL. Todo se debe levantar
+localmente con un solo docker compose up."
+
+**S9 — Tools tipadas del agente.**
+"consulta_clima: filtrar por ciudad y/o rango de fechas; devolver filas o agregados desde la DB (nunca
+inventar)." / "calcular_estadistica: promedio/mín/máx de temperatura (u otra métrica) sobre un subconjunto;
+aritmética en backend, no en el LLM." / "Sin SQL arbitrario, sin shell, sin URLs libres. Args validados."
+Nombres canónicos de las tools: `consultar_clima`, `calcular_estadistica`.
+
+**S10 — Comportamiento del agente.**
+"Elegir tools y devolver evidencia (ciudad, filtros, IDs o conteos usados)." / "Abstenerse si no hay datos
+o falta un parámetro; pedir aclaración en vez de inventar." / "Manejar error de tool o de LLM de forma
+visible y segura (sin filtrar secrets)." / "Credenciales del LLM solo en backend; .env.example sin valores
+reales."
+
+**S11 — LiteLLM obligatorio.**
+"La integración debe hacerse con LiteLLM (SDK o proxy) para que el modelo/proveedor se pueda cambiar solo
+por configuración (p. ej. variable LLM_MODEL en .env), sin vendor lock-in ni cambios de código. Documenta
+el modelo usado y cómo cambiarlo."
+
+**S12 — Persistencia del chat.**
+"Conversaciones/mensajes y, de ser posible, un registro breve de runs o tool calls (nombre, args, salida
+saneada). El historial debe sobrevivir al recargar."
+
+**S13 — Frontend del chat.**
+"Input + historial; indicador de estado del run; vista breve de qué tools se llamaron (sin secrets).
+Streaming no obligatorio."
+
+**S14 — Entregables.**
+"Repositorio público en GitHub: código, docker-compose, seed o migraciones, .env.example, README." /
+"Aplicación ejecutable localmente con docker compose up (Parte A, y el chat si hiciste la Parte B)." /
+"README con: arquitectura, decisiones y trade-offs, cómo levantar, variables, diseño del agente/tools,
+limitaciones, tiempo real invertido." / "Video (máx. 10 a 15 min, enlace en Google Drive u otro)
+explicando el flujo de desarrollo (código), la UI del aplicativo y, si hiciste la Parte B, el chat con el
+agente (qué tools usa y un caso sin datos). Sin mostrar secrets."
+
+**S15 — Bonus comprometidos (del listado opcional).**
+"Celery para jobs de refresco de clima." / "Reconexión WebSocket robusta." / "Eval set pequeño del agente
+(5 a 10 preguntas con respuesta esperada) y script de score." / "Tests de API/tools críticos." /
+"Diagrama de arquitectura." No se comprometen: streaming, deploy público con URL.
+
+**S16 — Decisiones del usuario (fuera del enunciado, tomadas en esta sesión).**
+"Celery beat + TrackedCity (real)" para el tiempo real; "Gemini free" como proveedor LLM de la Parte B
+(`LLM_MODEL=gemini/gemini-2.0-flash`); "README en español, código en inglés".
+
+## Tasks
+
+| ID | Spec | Descripción | Ruta | Commit |
+| --- | --- | --- | --- | --- |
+| T1 | S8, S14 | Esqueleto Docker: compose (postgres, redis, backend, frontend, worker, beat), Dockerfiles multi-stage, nginx con proxy, .env.example, .gitignore | inline | pending |
+| T2 | S2 | Proyecto Django + settings por entorno + modelo WeatherData + índice (city, -timestamp) + migración | inline | pending |
+| T3 | S3, S4 | Servicio de clima: cliente OpenWeather, ventana de dedupe, cache Redis de 2 capas + cache negativo, fallback a DB, modo degradado | inline | pending |
+| T4 | S3, S6 | API REST: /weather/ paginado con filtro, /weather/export/ CSV streaming, /dashboard-data/, /cities/, /health/deps/, validación de inputs | inline | pending |
+| T5 | S5, S6 | Channels: ASGI/Daphne, consumer con AllowedHostsOriginValidator, grupo weather, broadcast al insertar | inline | pending |
+| T6 | S5, S15 | Celery: worker + beat, modelo TrackedCity, tarea de refresco cada 30s de ciudades observadas | inline | pending |
+| T7 | S7 | Frontend base: Vite + AntD + TanStack Query, layout responsive, selectores de dos ciudades, cards comparativas | worker | pending |
+| T8 | S7, S3 | Frontend tabla: AntD Table con paginación server-side, filtro por ciudad, export CSV | worker | pending |
+| T9 | S7, S5 | Frontend gráficos + WebSocket con reconexión + badges de modo degradado | worker | pending |
+| T10 | S9, S10, S11, S12 | Agente backend: modelos Conversation/Message/AgentRun/ToolCall, tools tipadas, loop LiteLLM acotado, abstención forzada, endpoint de chat | inline | pending |
+| T11 | S13, S12 | Frontend chat: historial, input, estado del run, panel de tool calls, persistencia al recargar | worker | pending |
+| T12 | S15 | Tests de API y tools, eval set (5-10 preguntas) + script de score, seed de datos | inline | pending |
+| T13 | S14 | README completo + diagrama de arquitectura + tiempo invertido | inline | pending |
+
+## Log
+
+**L1** — "lee el documento pdf que hay en el directorio"
+
+**L2** — "de plano, olvidate de los 5 dias, esto lo sacamos hoy porque pa eso hay tokens, primero ataquemos
+arquitectura que es lo mas importante al final del dia"
+
+**L3** — Decisiones de arquitectura acordadas: (a) tiempo real con Celery beat + modelo `TrackedCity`
+—el dashboard marca las ciudades que el usuario mira, beat refresca cada 30s las vistas en los últimos
+10 min y el WebSocket empuja datos no solicitados; (b) Parte B con Gemini free vía `LLM_MODEL`;
+(c) README en español, código/commits/UI técnica en inglés.
+
+**L4** — D2 política de escritura: máximo una fila por ciudad por ventana de 30s; `WEATHER_FETCH_INTERVAL_SECONDS`
+es la única constante que fija TTL de cache, ventana de dedupe e intervalo de beat.
+
+**L5** — D3: Redis con bases separadas (db0 cache, db1 channel layer, db2 broker Celery) para evitar colisión
+entre `KEYS`/prefijos de cache y el channel layer de Channels.
+
+**L6** — D5: misma origen vía nginx (`/api/` y `/ws/` proxeados) ⇒ sin CORS, sin `django-cors-headers`,
+sin `VITE_API_URL`; CSRF real por cookie + `X-CSRFToken`.
+
+**L7** — D6: toda respuesta lleva `source` ∈ `live|db_fallback|stale_db` para demostrar el fallback en la UI.

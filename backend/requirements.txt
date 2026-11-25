@@ -1,0 +1,26 @@
+# Web framework y API
+Django==6.1.3
+djangorestframework==3.18.3
+
+# Tiempo real (ASGI + WebSockets)
+channels==4.3.2
+channels-redis==4.3.0
+daphne==4.2.3
+
+# Persistencia y cache
+psycopg[binary]==3.3.9
+redis==8.2.0
+
+# Tareas en segundo plano (refresco periódico del clima)
+celery==5.7.0
+
+# Cliente HTTP hacia la API meteorológica externa
+requests==2.34.2
+
+# Agente (Parte B): LiteLLM para no quedar atados a un proveedor
+litellm==1.111.0
+pydantic==2.14.4
+
+# Tests
+pytest==8.4.2
+pytest-django==4.11.1
