@@ -49,6 +49,23 @@ LLM_ERROR_MESSAGE = (
     "`LLM_MODEL` / `LLM_API_KEY` en el backend e intentá de nuevo."
 )
 
+# A rate limit or an overloaded provider is not a misconfiguration, and telling
+# someone to "check your API key" when the provider is simply throttling sends
+# them to debug the one thing that is correct. The persisted `error` is only ever
+# the exception class name, so that is what the message selection uses.
+PROVIDER_BUSY_MESSAGE = (
+    "El proveedor del modelo está limitando el uso o tardando demasiado. La "
+    "configuración es correcta: esperá un minuto y volvé a intentar."
+)
+
+_BUSY_EXCEPTIONS = {
+    "RateLimitError",
+    "ServiceUnavailableError",
+    "Timeout",
+    "APIConnectionError",
+    "InternalServerError",
+}
+
 EMPTY_ANSWER_MESSAGE = (
     "No pude armar una respuesta con los datos disponibles. Reformulá la pregunta "
     "indicando la ciudad y el rango de fechas."
@@ -249,9 +266,11 @@ def run_agent(conversation: Conversation) -> AgentOutcome:
         logger.error(
             "llm call failed model=%s error_type=%s", model, type(exc).__name__
         )
-        content = LLM_ERROR_MESSAGE
-        status = AgentRun.Status.LLM_ERROR
         error = type(exc).__name__
+        content = (
+            PROVIDER_BUSY_MESSAGE if error in _BUSY_EXCEPTIONS else LLM_ERROR_MESSAGE
+        )
+        status = AgentRun.Status.LLM_ERROR
 
     if not content and status not in {AgentRun.Status.LLM_ERROR, AgentRun.Status.NOT_CONFIGURED}:
         content = EMPTY_ANSWER_MESSAGE
