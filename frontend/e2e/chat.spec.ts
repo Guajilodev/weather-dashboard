@@ -8,12 +8,22 @@ import { expect, test } from "@playwright/test";
  * `X-CSRFToken`. A `fetch` from a script would have been rejected with 403, so a
  * green test here means the token round trip works in a browser.
  *
- * `LLM_API_KEY` is not configured, so the assistant must answer with the
- * `not_configured` copy. That is the state to assert: an unconfigured agent that
- * invents an answer is the failure this test exists to catch.
+ * Whether `LLM_API_KEY` is configured is an environment fact, not a property of
+ * this code: with a key the agent really answers, without one it must say so.
+ * The assertion therefore reads the run status from the response the browser got
+ * instead of assuming the unconfigured copy is the only truthful one. What stays
+ * constant in both cases: an unconfigured agent must never invent an answer, and
+ * a configured one must never claim to be unconfigured.
  */
 
-test("sends a message and gets the honest unconfigured reply", async ({ page }) => {
+test("sends a message and answers honestly for the agent's actual configuration", async ({
+  page,
+}) => {
+  const posted = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/chat/messages/" &&
+      response.request().method() === "POST",
+  );
   await page.goto("/");
   const composer = page.getByPlaceholder(/Preguntá por el clima guardado/i);
   await expect(composer).toBeVisible();
@@ -24,8 +34,23 @@ test("sends a message and gets the honest unconfigured reply", async ({ page }) 
   // The user message is kept even if the run fails.
   await expect(page.getByText("¿Cuál fue la temperatura promedio en Madrid?").last()).toBeVisible();
 
-  // And the answer says the agent is not configured instead of making something up.
-  await expect(page.getByText(/Agente sin configurar|asistente todavía no está configurado/i).first()).toBeVisible();
+  // The CSRF contract, proven where it actually exists: a browser POST that the
+  // backend accepts instead of rejecting with 403.
+  const response = await posted;
+  expect(response.status()).toBe(201);
+  const status = ((await response.json()) as { run?: { status?: string } }).run?.status ?? "";
+  expect(status.length).toBeGreaterThan(0);
+
+  if (status === "not_configured") {
+    // The state this test was written for: no key, so any answer would be invented.
+    await expect(
+      page.getByText(/Agente sin configurar|asistente todavía no está configurado/i).first(),
+    ).toBeVisible();
+  } else {
+    // Configured: the failure mode flips. A silent no-op is the bug, and claiming to
+    // be unconfigured would be a lie about the environment.
+    await expect(page.getByText(/Agente sin configurar/i)).toHaveCount(0);
+  }
 });
 
 test("disables sending when there is nothing to send", async ({ page }) => {

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import type { DashboardData, ObservationSource } from "../src/lib/types";
+
 /**
  * Dashboard behaviour, driven through a real browser against the composed stack.
  *
@@ -21,11 +23,39 @@ function collectConsoleErrors(page: Page): string[] {
   return errors;
 }
 
+/**
+ * Mirrors SourceBadge.tsx. The honest copy is a function of the API answer, never
+ * of the environment: "Histórico (sin API key)" is only truthful when nobody set a
+ * key, and claiming a provider outage without one would be a lie about infra.
+ */
+function badgeLabel(source: ObservationSource, providerConfigured: boolean): string {
+  if (source === "live") {
+    return "En vivo";
+  }
+  if (source === "cache") {
+    return "Caché";
+  }
+  return providerConfigured ? "Histórico (proveedor caído)" : "Histórico (sin API key)";
+}
+
 test("renders both default cities with real numbers and an honest source badge", async ({
   page,
 }) => {
   const errors = collectConsoleErrors(page);
+
+  // The expectation is built from the payload the browser itself received, so this
+  // passes with or without OPENWEATHER_API_KEY. A separate request cannot do that:
+  // `source` flips between "live" and "cache" on consecutive calls, because the
+  // snapshot is cached only for the remainder of the 30 s freshness window, so the
+  // only payload that says which badge is truthful is the one behind this render.
+  const dashboard = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/dashboard-data/" && response.ok(),
+  );
   await page.goto("/");
+  const payload = (await (await dashboard).json()) as DashboardData;
+  // Guard against a vacuous pass: without a snapshot there is no badge to check.
+  expect(payload.cities.some((city) => city.current)).toBe(true);
 
   await expect(page.getByText("Comparar ciudades")).toBeVisible();
   // Two comparison cards, each with a temperature, a humidity and a wind reading.
@@ -33,11 +63,27 @@ test("renders both default cities with real numbers and an honest source badge",
   await expect(page.getByText("Humedad").first()).toBeVisible();
   await expect(page.getByText("Viento").first()).toBeVisible();
 
-  // No API key in this environment, so the only truthful badge is the one that
-  // says so -- not one that implies the provider failed.
-  await expect(page.getByText("Histórico (sin API key)").first()).toBeVisible();
+  for (const city of payload.cities) {
+    if (!city.current) {
+      // No snapshot: the card shows the empty state, which has no badge to check.
+      continue;
+    }
+    const expected = badgeLabel(city.current.source, payload.provider_configured);
+    const card = page
+      .locator(".ant-card")
+      .filter({ has: page.locator(".ant-card-head-title", { hasText: city.city }) });
+    await expect(card.locator(".ant-tag", { hasText: expected })).toBeVisible();
+  }
 
-  await expect(page.getByText("Modo degradado: se sirve el histórico de la base")).toBeVisible();
+  // The degraded banner is only true while some city is being served from Postgres.
+  // `degraded` is the flag the API computes for exactly that, and it is what App.tsx
+  // binds the banner to; recomputing it here would be a second source of truth.
+  const banner = page.getByText("Modo degradado: se sirve el histórico de la base");
+  if (payload.degraded) {
+    await expect(banner).toBeVisible();
+  } else {
+    await expect(banner).toHaveCount(0);
+  }
 
   expect(errors, `console errors: ${errors.join(" | ")}`).toHaveLength(0);
 });
