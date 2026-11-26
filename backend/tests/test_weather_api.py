@@ -65,6 +65,33 @@ def test_city_filter_is_case_insensitive(client, madrid_rows):
     assert payload["count"] == 45
 
 
+def test_city_filter_returns_identical_rows_for_every_spelling(
+    client,
+    madrid_rows,
+):
+    """Every spelling of one city must give the same count and the same rows.
+
+    The functional index (UPPER(city), timestamp DESC) exists only so the
+    existing `UPPER(city) = UPPER(%s) ORDER BY timestamp DESC` predicate is
+    index-served. The SQL predicate is unchanged, so this pins the behaviour the
+    index must not disturb: A3's history query stays case-insensitive while it
+    gets faster.
+    """
+    payloads = {
+        spelling: client.get(LIST_URL, {"city": spelling, "page_size": 100}).json()
+        for spelling in ("Madrid", "madrid", "MADRID", "mAdRiD")
+    }
+
+    reference = payloads["Madrid"]
+    assert reference["count"] == 45
+
+    for spelling, payload in payloads.items():
+        assert payload["count"] == reference["count"], spelling
+        assert [row["id"] for row in payload["results"]] == [
+            row["id"] for row in reference["results"]
+        ], spelling
+
+
 def test_invalid_city_returns_the_error_envelope(client, db):
     response = client.get(LIST_URL, {"city": "<script>alert(1)</script>"})
 

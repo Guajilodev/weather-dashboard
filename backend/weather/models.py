@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from django.db import models
+from django.db.models import F
+from django.db.models.functions import Upper
 from django.utils import timezone
 
 
@@ -14,11 +16,20 @@ class WeatherData(models.Model):
     aggregates: history is the source of truth and aggregates are computed in
     SQL when needed.
 
-    The composite index (city, timestamp DESC) is what makes the two hottest
-    queries index scans instead of sequential scans:
+    Two composite indexes serve the two hottest queries, and they are not
+    interchangeable because the API filters the city case-insensitively:
 
-      * "latest row for this city"  -> ORDER BY timestamp DESC LIMIT 1 per city
-      * paginated history per city  -> WHERE city = %s ORDER BY timestamp DESC
+      * `weather_upper_city_ts_desc` = (UPPER(city), timestamp DESC) serves
+        "paginated history per city" -> WHERE city__iexact = %s, which compiles
+        to `UPPER(city) = UPPER(%s) ORDER BY timestamp DESC`. A plain btree over
+        `city` cannot answer that predicate, so without this functional index the
+        planner has to sequential-scan and sort the whole table.
+      * `weather_city_ts_desc` = (city, timestamp DESC) serves the exact-match
+        paths (`WHERE city = %s ORDER BY timestamp DESC`, e.g. "latest row for
+        this city"), where the comparison really is on the raw column.
+
+    Madrid, madrid and MADRID select the same rows because the predicate is
+    UPPER() = UPPER(); the index only mirrors that predicate, it never changes it.
     """
 
     city = models.CharField(max_length=80, db_index=True)
@@ -33,6 +44,14 @@ class WeatherData(models.Model):
         verbose_name_plural = "weather observations"
         indexes = [
             models.Index(fields=["city", "-timestamp"], name="weather_city_ts_desc"),
+            # Functional index matching the actual iexact predicate: the query is
+            # `UPPER(city) = UPPER(%s) ORDER BY timestamp DESC`, so the index has
+            # to be built over the same expression and the same ordering.
+            models.Index(
+                Upper("city"),
+                F("timestamp").desc(),
+                name="weather_upper_city_ts_desc",
+            ),
         ]
         constraints = [
             models.CheckConstraint(
