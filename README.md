@@ -424,6 +424,12 @@ cd frontend && pnpm test
 cd frontend && pnpm test:e2e
 ```
 
+Un chequeo más, que no es un test de la aplicación sino de la infraestructura:
+`scripts/verify-nginx-upstream.sh` le entrega la IP del backend a un contenedor señuelo, recrea el backend
+para forzarlo a una dirección nueva, y verifica que nginx la adopta **sin reiniciarse** — el defecto que
+dejaba `/api` en `502` después de cada recreación. Recrea el contenedor del backend: no es apto para CI,
+es para correrlo después de tocar el proxy.
+
 Backend --- cubren, entre otras cosas: el contrato `count`/`next` de la paginación, el tope de
 `page_size`, la validación de ciudad, el fallback a DB, el cache negativo (contando llamadas al
 proveedor), la ventana de dedupe, que el beat **no** renueve el lease, que un insert se emita por
