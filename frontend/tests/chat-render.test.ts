@@ -38,13 +38,27 @@ const text = (node: ReturnType<typeof h>) =>
     .replace(/\s+/g, " ")
     .trim();
 
+/** One tool call, so an `ok` run is genuinely grounded in rows. */
+const groundedTool = {
+  name: "calcular_estadistica",
+  arguments: { city: "Madrid", metric: "temperature" },
+  result_summary: { row_count: 3, value: 20 },
+  result_count: 3,
+  error: "",
+  latency_ms: 12,
+};
+
 describe("run indicator in the message", () => {
   it("prints every status label, and explains anything that is not ok", () => {
     for (const status of Object.keys(RUN_STATUS_COPY)) {
       const copy = runStatusCopy(status as keyof typeof RUN_STATUS_COPY);
       const body = text(
         h(MessageBubble, {
-          message: assistantTurn("Mensaje del asistente", run(status as never), 6),
+          message: assistantTurn(
+            "Mensaje del asistente",
+            run(status as never, status === "ok" ? { tool_calls: [groundedTool] } : {}),
+            6,
+          ),
         }),
       );
       expect(body, status).toContain(copy.label);
@@ -61,10 +75,23 @@ describe("run indicator in the message", () => {
   });
 
   it("greens ok and ambers a broken run", () => {
-    expect(html(h(MessageBubble, { message: assistantTurn("x", run("ok")) }))).toMatch(/ant-tag-green/);
+    expect(
+      html(h(MessageBubble, { message: assistantTurn("x", run("ok", { tool_calls: [groundedTool] })) })),
+    ).toMatch(/ant-tag-green/);
     expect(
       html(h(MessageBubble, { message: assistantTurn("x", run("not_configured")) })),
     ).toMatch(/ant-tag-orange/);
+  });
+
+  it("does not claim data when the run called no tool", () => {
+    const body = text(h(MessageBubble, { message: assistantTurn("2 + 2 son 4.", run("ok", { tool_calls: [] })) }));
+    // A green "respondió con datos" above "no llamó ninguna tool" contradicts
+    // itself; the chip has to follow the evidence, not the status code.
+    expect(body).toContain("Respondió sin consultar datos");
+    expect(body).not.toContain("Respondió con datos");
+    expect(html(h(MessageBubble, { message: assistantTurn("x", run("ok", { tool_calls: [] })) }))).not.toMatch(
+      /ant-tag-green/,
+    );
   });
 
   it("shows the actionable hint and the error code for not_configured", () => {

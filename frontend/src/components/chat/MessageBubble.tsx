@@ -24,7 +24,7 @@ interface Props {
 export default function MessageBubble({ message }: Props) {
   const isUser = message.role === "user";
   const run = message.run;
-  const copy = run ? runStatusCopy(run.status) : null;
+  const copy = run ? runStatusCopy(run.status, run.tool_calls.length) : null;
 
   return (
     <div className={`chat-row ${isUser ? "chat-row-user" : "chat-row-assistant"}`}>
@@ -43,7 +43,13 @@ export default function MessageBubble({ message }: Props) {
               {message.failed ? "No se pudo enviar" : "Enviando…"}
             </Text>
           )}
-          {!isUser && run && <RunChip running={false} status={run.status} />}
+          {!isUser && run && (
+            <RunChip
+              running={false}
+              status={run.status}
+              toolCallCount={run.tool_calls.length}
+            />
+          )}
         </div>
 
         <div className="chat-content">{message.content}</div>

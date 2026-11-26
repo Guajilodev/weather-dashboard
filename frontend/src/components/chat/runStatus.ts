@@ -84,7 +84,24 @@ const UNKNOWN: RunStatusCopy = {
 /** The statuses where the assistant declined on purpose rather than failing. */
 const ABSTENTION: readonly ChatRunStatus[] = ["no_data", "clarification"];
 
-export function runStatusCopy(status: ChatRunStatus): RunStatusCopy {
+/** An `ok` run that never consulted a tool did not ground anything in rows. */
+const OK_WITHOUT_TOOLS: RunStatusCopy = {
+  color: "default",
+  tone: "ok",
+  label: "Respondió sin consultar datos",
+  hint: "El run terminó sin llamar ninguna tool, así que la respuesta no está apoyada en filas de la base. Sirve para preguntas generales; para cifras del histórico pedí una ciudad.",
+};
+
+export function runStatusCopy(
+  status: ChatRunStatus,
+  toolCallCount?: number,
+): RunStatusCopy {
+  // `ok` alone is not evidence: a green "respondió con datos" over an answer that
+  // called no tool contradicts the tool list printed right below it. The caller
+  // passes the count when it knows it; unknown stays on the optimistic label.
+  if (status === "ok" && toolCallCount === 0) {
+    return OK_WITHOUT_TOOLS;
+  }
   return RUN_STATUS_COPY[status] ?? UNKNOWN;
 }
 
