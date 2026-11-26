@@ -31,7 +31,7 @@ curl -s localhost:8080/api/health/deps/ | jq        # postgres, redis, openweath
 curl -s 'localhost:8080/api/cities/' | jq
 curl -s 'localhost:8080/api/weather/?city=Madrid&page=1&page_size=3' | jq '.count, .next'
 curl -s 'localhost:8080/api/dashboard-data/?cities=Madrid,Lima' | jq '.cities[].current.source'
-curl -sI 'localhost:8080/api/weather/export/?city=Madrid' | grep -i content-disposition
+curl -s -o /dev/null -D- 'localhost:8080/api/weather/export/?city=Madrid' | grep -i content-disposition
 ```
 
 ---
@@ -380,16 +380,47 @@ componente.
 
 ---
 
+## Metodología (cómo se construyó)
+
+El proyecto se desarrolló con un harness de agentes sobre un flujo de trabajo explícito, no con prompts
+sueltos. Lo que quedó en el repositorio como evidencia:
+
+- **Spec antes que código.** `odd/tasks/weather-dashboard.md` es el documento que se escribió primero:
+  los requisitos del enunciado citados **textualmente** como `S1…Sn`, una lista de tareas con su ruta de
+  verificación, y un `Log` (`L1…L24`) donde cada defecto encontrado y cada decisión tomada quedó con su
+  motivo. `L1` es el pedido original, sin editar.
+- **Handoff por referencia.** Cada unidad de trabajo se delegó nombrando documento, tarea y specs
+  (`Spec: …, T3, S4-S5`), no parafraseando el requisito: el que implementaba leía la fuente, no mi versión
+  de la fuente.
+- **Tres capas de verificación, ninguna opcional:** `pytest` sobre API, servicio y tools; `vitest` sobre
+  lógica y markup; `Playwright` contra el stack real, nginx incluido. La tercera existe porque las otras
+  dos no pueden ver ni el paginado contra el backend, ni el CSRF desde un navegador de verdad, ni un
+  overflow a 360 px.
+- **Revisión nativa por riesgo.** Los candidatos de riesgo alto pasaron por una revisión automática
+  independiente antes de darse por buenos. En un caso esa revisión **rechazó el candidato por tamaño de
+  contexto** (14 commits, 13.586 líneas) y el trabajo se re-cortó en unidades revisables (`L24`); en otro
+  aprobó el fix del proxy con dos observaciones no bloqueantes, que quedaron como trabajo posterior y no
+  como excusa para re-revisar lo ya aprobado.
+- **Decisiones escritas en el momento.** D1–D11 tienen su alternativa descartada al lado. No se
+  reconstruyeron al final: se escribieron cuando la decisión estaba caliente.
+- **Límites declarados.** Lo que no se verificó está dicho como tal: `L20` registra qué quedó sin
+  observar en vivo y por qué.
+
+El modelo que usa la **aplicación** (LiteLLM + `LLM_MODEL`) es independiente del harness: cambiar de
+proveedor no toca el código del agente ni el de este repositorio.
+
+---
+
 ## Tests y eval set
 
 ```bash
 # backend: 58 tests
 docker compose run --rm -e RUN_MIGRATIONS=0 -v "$PWD/backend:/app" backend pytest
 
-# frontend: 63 tests (Node, sin navegador)
+# frontend: 64 tests (Node, sin navegador)
 cd frontend && pnpm test
 
-# navegador real: 30 tests (15 × Firefox + Chromium) contra el stack levantado
+# navegador real: 34 tests (17 × Firefox + Chromium) contra el stack levantado
 cd frontend && pnpm test:e2e
 ```
 
@@ -442,6 +473,12 @@ no puede satisfacer por casualidad.
 
 Ver `env.example` para el catálogo completo con comentarios. Las que importan:
 
+> El template se llama `env.example`, **sin punto inicial**, de forma deliberada: el harness con el que se
+> construyó el repositorio tiene bloqueada la escritura de rutas `.env*` (protección de credenciales), así
+> que el archivo se creó con ese nombre. El contenido es el de un `.env.example` convencional y `docker
+> compose` sólo lee `.env`, así que la copia sigue siendo manual: `cp env.example .env`. Si preferís el
+> nombre exacto, renombralo vos: `git mv env.example .env.example`.
+
 | Variable | Default | Para qué |
 | --- | --- | --- |
 | `OPENWEATHER_API_KEY` | vacío | Sin key: histórico desde DB, `db_fallback` |
@@ -490,15 +527,24 @@ keys no entran al repositorio en el flujo normal de trabajo.
 
 ## Tiempo real invertido
 
-Sesión única de trabajo asistido. El repositorio quedó registrado en 5 commits entre las
-**08:50 y las 09:01 (hora local)**, sobre una sesión que incluyó además la lectura del enunciado y la
-discusión de arquitectura previa a escribir código.
+Dos sesiones, con el repositorio como fuente (no con memoria del autor):
 
-Distribución aproximada del esfuerzo: arquitectura y decisiones ~15%, backend (servicio, cache,
-API, WS, beat) ~35%, agente y tools ~20%, frontend ~20%, tests y documentación ~10%.
+| Fecha | Ventana | Commits | Qué pasó |
+| --- | --- | --- | --- |
+| 25/11 | 08:50 → 19:00 | 24 | construcción completa: backend, agente y tools, frontend, tests, documentación |
+| 26/11 | desde 15:44 | 2 | arranque del stack, diagnóstico del 502 y fix del upstream en nginx; más este pase de corrección documental |
 
-> Nota para quien lea: si el tiempo que declarás vos difiere, mandá tu número — esta sección la
-> escribe el autor, no el repositorio.
+```bash
+# la numeración por día, tal como la reporta el repo
+git log --format='%ad' --date=format:'%Y-%m-%d' | sort | uniq -c
+```
+
+Distribución aproximada del esfuerzo de la primera sesión: arquitectura y decisiones ~15%, backend
+(servicio, cache, API, WS, beat) ~35%, agente y tools ~20%, frontend ~20%, tests y documentación ~10%.
+
+> La segunda sesión no fue desarrollo de features: el dashboard devolvía `502`, el backend estaba en loop
+> de reinicio porque `db` y `redis` habían quedado `exited`, y nginx cacheaba la IP vieja del backend. Es
+> operación real, no alcance nuevo — y por eso va en su propio commit.
 
 ---
 
