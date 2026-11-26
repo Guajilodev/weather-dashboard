@@ -124,6 +124,13 @@ nginx sirve el build y proxya `/api` y `/ws` al backend.
 (el frontend nunca hardcodea `localhost:8000`), y CSRF real funcionando con el header `Origin`
 verdadero en vez de desactivado.
 
+**Detalle que no es obvio:** un host literal en `proxy_pass` se resuelve *una sola vez*, al arrancar
+nginx. Si el contenedor del backend se recrea (rebuild, reinicio del daemon, volver de una
+suspensión) toma otra IP y nginx seguiría pegándole a la vieja: `502` en todo `/api` y `/ws` hasta
+reiniciar el frontend. Por eso `nginx.conf` declara `resolver 127.0.0.11` (el DNS interno de Docker)
+y nombra al upstream por variable, así el nombre se re-resuelve por request y una IP nueva se adopta
+sola.
+
 ### D5 · El modo degradado es visible, no silencioso
 
 Toda respuesta lleva `source`:
