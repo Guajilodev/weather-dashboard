@@ -176,7 +176,7 @@ while :; do
             || fail "the recreated backend did not answer on ${BACKEND_URL} within ${BACKEND_UP_SECONDS}s (the proxied route answered ${while_first}..${while_last} meanwhile)"
     else
         (( now - backend_up_at <= FRONTEND_OK_SECONDS )) \
-            || fail "${FRONTEND_URL} never returned 200 within ${FRONTEND_OK}s of the backend coming up (codes seen: ${trace}); nginx is still talking to the address it pinned at startup"
+            || fail "${FRONTEND_URL} never returned 200 within ${FRONTEND_OK_SECONDS}s of the backend coming up (codes seen: ${trace}); nginx is still talking to the address it pinned at startup"
     fi
     sleep 1
 done
