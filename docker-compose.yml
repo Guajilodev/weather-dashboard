@@ -8,7 +8,7 @@
 #
 # Todas las variables tienen un default funcional: el stack levanta sin crear
 # .env. Para configurar de verdad:
-#     cp env.example .env      # y completar OPENWEATHER_API_KEY / LLM_API_KEY
+#     cp .env.example .env      # y completar OPENWEATHER_API_KEY / LLM_API_KEY
 #
 # Compose lee .env automáticamente para la interpolación de ${VAR:-default}.
 # =============================================================================

@@ -7,7 +7,7 @@ usando tools tipadas.
 **Parte A completa + Parte B (bonus).** Todo se levanta con un comando.
 
 ```bash
-cp env.example .env      # opcional: sin .env también levanta
+cp .env.example .env      # opcional: sin .env también levanta
 docker compose up --build
 ```
 
@@ -286,7 +286,7 @@ Detalles que evitan bugs concretos:
 | CSV injection | Las celdas que empiezan con `=`, `+`, `-`, `@` se prefijan con `'` antes de escribirlas |
 | Cross-site WebSocket hijacking | `AllowedHostsOriginValidator` en el consumer |
 | Input validation | Ciudad con allow-list de caracteres (`^[A-Za-zÀ-ÿ0-9\s.'-]{2,80}$`), fechas ISO-8601, `page_size` tope 100, máximo 3 ciudades, body limitado a 1 MB |
-| Secretos | Sólo en el backend. `env.example` sin valores reales. En errores del LLM se persiste **sólo el nombre de la clase** de la excepción: los errores de proveedor pueden repetir headers, y ahí va la API key |
+| Secretos | Sólo en el backend. `.env.example` sin valores reales. En errores del LLM se persiste **sólo el nombre de la clase** de la excepción: los errores de proveedor pueden repetir headers, y ahí va la API key |
 
 ### Nota sobre CSRF: el middleware no alcanza con DRF
 
@@ -477,13 +477,10 @@ no puede satisfacer por casualidad.
 
 ## Variables de entorno
 
-Ver `env.example` para el catálogo completo con comentarios. Las que importan:
+Ver `.env.example` para el catálogo completo con comentarios. Las que importan:
 
-> El template se llama `env.example`, **sin punto inicial**, de forma deliberada: el harness con el que se
-> construyó el repositorio tiene bloqueada la escritura de rutas `.env*` (protección de credenciales), así
-> que el archivo se creó con ese nombre. El contenido es el de un `.env.example` convencional y `docker
-> compose` sólo lee `.env`, así que la copia sigue siendo manual: `cp env.example .env`. Si preferís el
-> nombre exacto, renombralo vos: `git mv env.example .env.example`.
+> `docker compose` lee `.env`, no `.env.example`, así que la copia es manual: `cp .env.example .env`. El
+> template no lleva valores reales — las dos API keys van vacías y se completan en tu copia local.
 
 | Variable | Default | Para qué |
 | --- | --- | --- |
@@ -533,12 +530,15 @@ keys no entran al repositorio en el flujo normal de trabajo.
 
 ## Tiempo real invertido
 
-Dos sesiones, con el repositorio como fuente (no con memoria del autor):
+Cuatro sesiones, con el repositorio como fuente (no con memoria del autor). La *ventana* es el intervalo
+entre el primer y el último commit del día: actividad registrada, no horas de trabajo.
 
 | Fecha | Ventana | Commits | Qué pasó |
 | --- | --- | --- | --- |
 | 25/11 | 08:50 → 19:00 | 24 | construcción completa: backend, agente y tools, frontend, tests, documentación |
-| 26/11 | desde 15:44 | 2 | arranque del stack, diagnóstico del 502 y fix del upstream en nginx; más este pase de corrección documental |
+| 26/11 | 15:44 → 16:54 | 5 | arranque del stack, diagnóstico del 502 y fix del upstream en nginx, índice funcional para el filtro por ciudad, verificación ejecutable del proxy y e2e de punta a punta |
+| 27/11 | 09:01 | 1 | el script de verificación se caía por una variable no ligada |
+| 28/11 | 16:27 → 16:29 | 4 | dos defectos encontrados midiendo contra el stack vivo: el WebSocket que moría cada ~25 s con `1011` y el dedupe que escribía una fila por tick; más el rename del template |
 
 ```bash
 # la numeración por día, tal como la reporta el repo
@@ -548,9 +548,10 @@ git log --format='%ad' --date=format:'%Y-%m-%d' | sort | uniq -c
 Distribución aproximada del esfuerzo de la primera sesión: arquitectura y decisiones ~15%, backend
 (servicio, cache, API, WS, beat) ~35%, agente y tools ~20%, frontend ~20%, tests y documentación ~10%.
 
-> La segunda sesión no fue desarrollo de features: el dashboard devolvía `502`, el backend estaba en loop
-> de reinicio porque `db` y `redis` habían quedado `exited`, y nginx cacheaba la IP vieja del backend. Es
-> operación real, no alcance nuevo — y por eso va en su propio commit.
+> Ninguna de las tres sesiones posteriores agregó alcance: el dashboard devolvía `502` porque nginx
+> cacheaba la IP vieja del backend, faltaba un índice para el filtro `iexact`, un script de verificación
+> se caía por una variable no ligada, el WebSocket moría cada ~25 s y el dedupe inflaba la tabla. Es
+> corrección y operación real sobre lo entregado, en commits de unidad separados.
 
 ---
 
