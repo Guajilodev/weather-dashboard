@@ -223,3 +223,40 @@ este entregable**: el único slice que la ruta marca como debido es el de infrae
 candidato incluye un lockfile de 5.341 líneas que por sí solo excede el presupuesto. La rama queda en
 commits de unidad de trabajo, así que un revisor puede pedir la revisión de un slice acotado cuando
 exista uno por debajo del presupuesto.
+
+**L25** — Las premisas de `L20` quedaron viejas y nadie las revalidó. Con `OPENWEATHER_API_KEY`
+configurada (`provider_configured: true`, `source: "live"`, `created=2` por tick), los dos pendientes
+deliberados dejan de estar bloqueados; medirlos destapó dos defectos reales:
+
+| Medición | Antes | Después |
+| --- | --- | --- |
+| `Timeout reading from redis` en el backend | 1008 líneas / 60 min (~24 por minuto) | 0 en 3 minutos |
+| Vida de un WebSocket contra `:8080` | cerrado con `1011` a los ~25 s | sigue abierto a los 70 s |
+| Filas por instante observado (Bogotá, 90 min) | 50 filas / 5 instantes | 1 fila / 1 instante |
+| `refresh tick done` | `created=2` en cada tick | `created=0 skipped=2` |
+
+1. **WebSocket (defecto, arreglado).** `channels_redis` espera mensajes con `bzpopmin(timeout=5)` y
+   `redis-py 8.2.0` trae `socket_timeout` por defecto de exactamente 5 s (`DEFAULT_SOCKET_TIMEOUT`).
+   Los dos plazos empatan, el read pierde la carrera y levanta `redis.exceptions.TimeoutError`, que la
+   capa no atrapa: daphne cierra el socket con `1011` y el feed en vivo queda degradado a polling REST
+   sin avisar a nadie. Aislado con un `bzpopmin` sobre un cliente pelado: `t=1..4` devuelven `None`,
+   `t=5` levanta. Arreglo: `socket_timeout: 30` explícito en `CHANNEL_LAYERS`, con test de invariante
+   en `test_websocket.py` para que el default del cliente no vuelva a empatar.
+
+2. **Dedupe (defecto, arreglado).** `persist_observation` comparaba la *edad de la observación* contra
+   `WEATHER_FETCH_INTERVAL_SECONDS`. OpenWeather republica el mismo instante durante minutos, así que
+   cualquier observación con más de 30 s de antigüedad nunca entraba en la ventana y se insertaba otra
+   vez en cada tick. Arreglo: identidad primero (misma ciudad + mismo timestamp = misma observación) y
+   la ventana queda como guarda secundaria. Tests: la observación vieja no se duplica, y una observación
+   distinta sigue insertándose.
+
+3. **Eval set (medido, sin arreglar).** `python eval/score.py --live` → **4/9 (44 %)**. Los fallos son
+   mayormente del fixture, no del agente: los casos piden ventanas de 24 h/48 h para ciudades que el
+   pipeline no refresca (Madrid y Lima tienen datos de hace dos días, 0 muestras en la ventana), y
+   `max-wind-bogota` espera el máximo de las últimas 48 h (3.09) mientras el agente responde el máximo
+   histórico (5.95), que es lo que la pregunta dice literalmente. Necesita decisión de producto:
+   ventanas más anchas, o refrescar también las ciudades que usa el eval.
+
+4. **Pendiente que necesita autorización explícita:** la tabla quedó con **3357 filas / 1844
+   observaciones distintas = 1513 filas duplicadas (45 %)** escritas antes del arreglo. No se borró
+   nada; limpiar datos almacenados es destructivo y requiere pedido explícito.
