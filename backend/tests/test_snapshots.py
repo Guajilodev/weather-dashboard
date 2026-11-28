@@ -49,6 +49,58 @@ def test_persist_force_bypasses_the_window(db):
     assert WeatherData.objects.count() == 2
 
 
+def test_persist_does_not_store_the_same_observation_twice(db):
+    """The same observation instant is the same observation, however old it is.
+
+    The provider republishes one instant for minutes. The window used to measure
+    the age of that instant instead of its identity, so any observation older
+    than the fetch interval bypassed the dedupe and was inserted again on every
+    tick: the live database held 50 rows for 5 distinct timestamps.
+    """
+    observed_at = timezone.now() - timedelta(minutes=5)
+
+    first, first_created = snapshots.persist_observation(
+        "Madrid",
+        temperature=20,
+        humidity=50,
+        wind_speed=2,
+        observed_at=observed_at,
+    )
+    second, second_created = snapshots.persist_observation(
+        "Madrid",
+        temperature=21,
+        humidity=51,
+        wind_speed=3,
+        observed_at=observed_at,
+    )
+
+    assert first_created is True
+    assert second_created is False
+    assert second.pk == first.pk
+    assert WeatherData.objects.count() == 1
+    # The stored row keeps the values it was written with.
+    assert second.temperature == Decimal("20.00")
+
+
+def test_persist_stores_a_distinct_observation_outside_the_window(db):
+    """Dedupe must key on the observation, never swallow a different one."""
+    older = timezone.now() - timedelta(minutes=5)
+    newer = older + timedelta(minutes=4)
+
+    first, first_created = snapshots.persist_observation(
+        "Madrid", temperature=20, humidity=50, wind_speed=2, observed_at=older
+    )
+    second, second_created = snapshots.persist_observation(
+        "Madrid", temperature=22, humidity=52, wind_speed=4, observed_at=newer
+    )
+
+    assert first_created is True
+    assert second_created is True
+    assert second.pk != first.pk
+    assert WeatherData.objects.count() == 2
+    assert second.temperature == Decimal("22.00")
+
+
 def test_row_inside_the_window_is_served_as_cache(db):
     WeatherData.objects.create(
         city="Madrid",

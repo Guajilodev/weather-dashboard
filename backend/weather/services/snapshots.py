@@ -137,16 +137,31 @@ def persist_observation(
     with transaction.atomic():
         _acquire_city_lock(city)
 
-        latest = (
-            WeatherData.objects.filter(city=city).order_by("-timestamp").first()
-        )
-        if not force and latest is not None and age_seconds(latest.timestamp) < window:
-            logger.debug(
-                "dedupe window hit city=%s age_seconds=%s",
-                city,
-                age_seconds(latest.timestamp),
+        if not force:
+            # Identity first: one observation instant is one observation. The
+            # window below measures the *age of the observation*, so a provider
+            # timestamp older than the fetch interval could never be deduplicated
+            # and was written again on every tick (measured live: 50 rows for 5
+            # distinct timestamps).
+            duplicate = WeatherData.objects.filter(
+                city=city, timestamp=timestamp
+            ).first()
+            if duplicate is not None:
+                logger.debug(
+                    "duplicate observation city=%s timestamp=%s", city, timestamp
+                )
+                return duplicate, False
+
+            latest = (
+                WeatherData.objects.filter(city=city).order_by("-timestamp").first()
             )
-            return latest, False
+            if latest is not None and age_seconds(latest.timestamp) < window:
+                logger.debug(
+                    "dedupe window hit city=%s age_seconds=%s",
+                    city,
+                    age_seconds(latest.timestamp),
+                )
+                return latest, False
 
         row = WeatherData.objects.create(
             city=city,
