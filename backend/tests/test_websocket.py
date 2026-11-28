@@ -10,7 +10,9 @@ from __future__ import annotations
 from decimal import Decimal
 
 from asgiref.sync import async_to_sync, sync_to_async
+from channels.layers import get_channel_layer
 from channels.testing import WebsocketCommunicator
+from redis.asyncio.connection import DEFAULT_SOCKET_TIMEOUT
 
 from config.asgi import application
 from weather.services.snapshots import persist_observation
@@ -82,3 +84,25 @@ def test_foreign_origin_is_rejected(db):
     # Cross-site WebSocket hijacking is the reason this validator exists; without
     # it any third-party page could subscribe to the live feed.
     assert async_to_sync(scenario)() is False
+
+
+def test_channel_layer_socket_timeout_outlives_the_blocking_read():
+    """redis-py 8 defaults `socket_timeout` to 5s and channels_redis blocks for 5s.
+
+    When the two deadlines tie, the blocking read loses the race and raises
+    `redis.exceptions.TimeoutError`, which the layer does not catch, so daphne
+    closes every idle WebSocket with 1011. Measured before the fix: 1008 such
+    errors in 60 minutes and no socket surviving a full minute, which also
+    silently demoted the live feed to REST polling. The layer must therefore set
+    a socket timeout strictly above the blocking read.
+    """
+    layer = get_channel_layer()
+    blocking_timeout = layer.brpop_timeout
+    socket_timeout = layer.hosts[0].get("socket_timeout")
+
+    assert blocking_timeout > 0
+    assert socket_timeout is not None, (
+        "the channel layer must set socket_timeout explicitly: redis-py's default "
+        f"({DEFAULT_SOCKET_TIMEOUT}s) equals channels_redis's blocking timeout"
+    )
+    assert socket_timeout > blocking_timeout

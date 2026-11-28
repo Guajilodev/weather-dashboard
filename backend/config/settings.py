@@ -173,7 +173,21 @@ CHANNEL_LAYERS = {
     "default": {
         "BACKEND": "channels_redis.core.RedisChannelLayer",
         "CONFIG": {
-            "hosts": [f"{REDIS_URL}/{REDIS_CHANNELS_DB}"],
+            # `socket_timeout` is explicit on purpose. channels_redis waits for
+            # messages with a blocking `bzpopmin(timeout=brpop_timeout)` (5s), and
+            # redis-py 8 defaults `socket_timeout` to exactly 5s too. When both
+            # deadlines tie, the read loses the race and raises TimeoutError,
+            # which the layer does not catch, so daphne closes every idle
+            # WebSocket with 1011 and the live feed silently falls back to REST
+            # polling. A socket timeout well above the blocking read keeps the
+            # connection alive; it never delays a message, because the server
+            # answers the blocking read the moment something is published.
+            "hosts": [
+                {
+                    "address": f"{REDIS_URL}/{REDIS_CHANNELS_DB}",
+                    "socket_timeout": 30,
+                }
+            ],
             "capacity": 1500,
             "expiry": 10,
         },
