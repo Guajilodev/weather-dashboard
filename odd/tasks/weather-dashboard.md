@@ -260,3 +260,16 @@ deliberados dejan de estar bloqueados; medirlos destapó dos defectos reales:
 4. **Pendiente que necesita autorización explícita:** la tabla quedó con **3357 filas / 1844
    observaciones distintas = 1513 filas duplicadas (45 %)** escritas antes del arreglo. No se borró
    nada; limpiar datos almacenados es destructivo y requiere pedido explícito.
+
+**L26** — El revisor humano toma el mando del criterio a partir de acá. Su directiva, textual:
+
+> ok, hasta aqui todas las deciciones fueron tomadas sin que yo te guiara. Para efectos de mostrar que
+> se programar a partir de este momento, registraremos los cambios que voy a ir detectando despues.
+> Principal defecto en back, exceso de comentarios, en front es horrible el frontend y no he revisado
+> del todo el readme
+
+Los hallazgos quedan en `odd/revision-humana.md`: H1 exceso de comentarios en el backend, H2 el frontend,
+H3 el README sin terminar de revisar. Ese archivo es del revisor: se completa con su texto, no con
+inferencias del agente, y ningún hallazgo se trabaja sin que él lo indique. Nota de contexto: el exceso de
+comentarios es el mismo eje que marcaron las lentes R2 de la revisión nativa (comentarios que narran el
+incidente en vez de la invariante), así que hay dos lecturas independientes coincidiendo.
