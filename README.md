@@ -414,7 +414,7 @@ proveedor no toca el código del agente ni el de este repositorio.
 ## Tests y eval set
 
 ```bash
-# backend: 59 tests
+# backend: 62 tests
 docker compose run --rm -e RUN_MIGRATIONS=0 -v "$PWD/backend:/app" backend pytest
 
 # frontend: 64 tests (Node, sin navegador)
