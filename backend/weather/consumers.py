@@ -1,4 +1,5 @@
 import logging
+from typing import Any
 
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 
@@ -18,11 +19,9 @@ class WeatherConsumer(AsyncJsonWebsocketConsumer):
         await self.channel_layer.group_discard(WEATHER_GROUP, self.channel_name)
         logger.info("ws disconnected channel=%s code=%s", self.channel_name, code)
 
-    async def receive_json(self, content, **kwargs) -> None:
-        # Application-level heartbeat: lets the client prove the socket is alive
-        # without depending on proxy-level ping frames.
+    async def receive_json(self, content: Any, **kwargs: Any) -> None:
         if isinstance(content, dict) and content.get("event") == "ping":
             await self.send_json({"event": "pong"})
 
-    async def weather_update(self, event: dict) -> None:
-        await self.send_json(event)
+    async def weather_update(self, event: dict[str, Any]) -> None:
+        await self.send_json({"event": event["event"], "payload": event["payload"]})

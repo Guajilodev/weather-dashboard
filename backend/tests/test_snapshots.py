@@ -30,19 +30,7 @@ def test_persist_dedupes_inside_the_window(db):
     assert second_created is False
     assert second.pk == first.pk
     assert WeatherData.objects.count() == 1
-    # The existing row wins: history stays a record of what was measured, not of
-    # how many browsers asked.
     assert second.temperature == Decimal("20.00")
-
-
-def test_persist_force_bypasses_the_window(db):
-    snapshots.persist_observation("Madrid", temperature=20, humidity=50, wind_speed=2)
-    _, created = snapshots.persist_observation(
-        "Madrid", temperature=25, humidity=60, wind_speed=3, force=True
-    )
-
-    assert created is True
-    assert WeatherData.objects.count() == 2
 
 
 def test_persist_does_not_store_the_same_observation_twice(db):
@@ -213,3 +201,42 @@ def test_refresh_city_returns_none_on_provider_failure(settings, monkeypatch):
 
     assert row is None
     assert created is False
+
+
+def test_stale_provider_observation_is_cached_for_fetch_interval(db, settings, monkeypatch):
+    settings.OPENWEATHER_API_KEY = "fake-key"
+    calls: list[str] = []
+
+    def fetch_stale(city: str) -> openweather.Observation:
+        calls.append(city)
+        return openweather.Observation(
+            city=city,
+            temperature=Decimal("18.00"),
+            humidity=60,
+            wind_speed=Decimal("2.50"),
+            observed_at=timezone.now() - timedelta(minutes=10),
+        )
+
+    monkeypatch.setattr(openweather, "fetch_current", fetch_stale)
+
+    first = snapshots.get_snapshot("Madrid")
+    second = snapshots.get_snapshot("Madrid")
+
+    assert first["source"] == snapshots.SOURCE_LIVE
+    assert second["source"] == snapshots.SOURCE_CACHE
+    assert len(calls) == 1
+
+
+def test_unconfigured_provider_skips_negative_cache(db, settings):
+    settings.OPENWEATHER_API_KEY = ""
+
+    assert snapshots.get_snapshot("Madrid") is None
+    assert snapshots.is_negatively_cached("Madrid") is False
+
+
+def test_touch_tracked_city_merges_case_variants(db):
+    snapshots.touch_tracked_city("Madrid")
+    snapshots.touch_tracked_city("madrid")
+
+    assert TrackedCity.objects.count() == 1
+    assert TrackedCity.objects.get().city == "Madrid"

@@ -1,7 +1,7 @@
-from django.urls import re_path
+from django.urls import path
 
 from weather.consumers import WeatherConsumer
 
 websocket_urlpatterns = [
-    re_path(r"^ws/weather/$", WeatherConsumer.as_asgi()),
+    path("ws/weather/", WeatherConsumer.as_asgi()),
 ]

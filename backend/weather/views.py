@@ -1,24 +1,26 @@
 import csv
 import logging
 import time
-from datetime import timedelta
-from typing import Any, Iterator
+import unicodedata
+from collections.abc import Iterator
+from datetime import date, timedelta
+from typing import Any
+from urllib.parse import quote
 
 from django.conf import settings
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import connection
-from django.http import HttpRequest, JsonResponse, StreamingHttpResponse
+from django.http import StreamingHttpResponse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
-from django.views.decorators.http import require_GET
 from rest_framework.request import Request
 from rest_framework.response import Response
-from config.api import CsrfProtectedAPIView
+from rest_framework.views import APIView
 
 from weather import queries
-from weather.models import WeatherData
 from weather.pagination import WeatherPagination
 from weather.serializers import WeatherDataSerializer
 from weather.services import openweather, snapshots
@@ -33,27 +35,27 @@ from weather.validation import (
 
 logger = logging.getLogger("weather.api")
 
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
-# ---------------------------------------------------------------------------
-# GET /api/weather/
-# ---------------------------------------------------------------------------
-class WeatherListView(CsrfProtectedAPIView):
+
+def _parse_weather_filters(request: Request) -> tuple[str | None, date | None, date | None]:
+    city_raw = request.query_params.get("city")
+    city = normalize_city(city_raw) if city_raw else None
+    date_from = parse_date_param(request.query_params.get("from"), field="from")
+    date_to = parse_date_param(request.query_params.get("to"), field="to")
+    if date_from and date_to and date_from > date_to:
+        raise ValidationError("El rango es inválido: 'from' es posterior a 'to'.")
+    return city, date_from, date_to
+
+
+class WeatherListView(APIView):
     def get(self, request: Request) -> Response:
-        city_raw = request.query_params.get("city")
-        city = normalize_city(city_raw) if city_raw else None
-
-        date_from = parse_date_param(request.query_params.get("from"), field="from")
-        date_to = parse_date_param(request.query_params.get("to"), field="to")
-        if date_from and date_to and date_from > date_to:
-            raise ValidationError("El rango es inválido: 'from' es posterior a 'to'.")
-
-        queryset = WeatherData.objects.all()
-        if city:
-            queryset = queryset.filter(city__iexact=city)
-        if date_from:
-            queryset = queryset.filter(timestamp__gte=to_aware_start(date_from))
-        if date_to:
-            queryset = queryset.filter(timestamp__lte=to_aware_end(date_to))
+        city, date_from, date_to = _parse_weather_filters(request)
+        queryset = queries.weather_queryset(
+            city=city,
+            since=to_aware_start(date_from) if date_from else None,
+            until=to_aware_end(date_to) if date_to else None,
+        )
 
         paginator = WeatherPagination()
         page = paginator.paginate_queryset(queryset, request, view=self)
@@ -61,15 +63,7 @@ class WeatherListView(CsrfProtectedAPIView):
         return paginator.get_paginated_response(serializer.data)
 
 
-# ---------------------------------------------------------------------------
-# GET /api/weather/export/
-# ---------------------------------------------------------------------------
-# A spreadsheet treats a cell starting with any of these as a formula. Since city
-# names are user-supplied, prefix them so a value like "=cmd|..." stays text.
-_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
-
-
-def _csv_cell(value: Any) -> Any:
+def _csv_cell(value: Any) -> str:
     text = "" if value is None else str(value)
     if text and text[0] in _CSV_FORMULA_PREFIXES:
         return f"'{text}"
@@ -97,103 +91,78 @@ def _csv_rows(queryset: Any) -> Iterator[str]:
         )
 
 
-@require_GET
-def weather_export_csv(request: HttpRequest) -> StreamingHttpResponse | JsonResponse:
-    try:
-        city_raw = request.GET.get("city")
-        city = normalize_city(city_raw) if city_raw else None
-        date_from = parse_date_param(request.GET.get("from"), field="from")
-        date_to = parse_date_param(request.GET.get("to"), field="to")
-    except ValidationError as exc:
-        return JsonResponse(
-            {"error": {"status": 400, "detail": exc.messages}}, status=400
+def _ascii_slug(value: str) -> str:
+    normalized = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode("ascii")
+    return normalized.lower().replace(" ", "-")
+
+
+class WeatherExportView(APIView):
+    def get(self, request: Request) -> StreamingHttpResponse:
+        city, date_from, date_to = _parse_weather_filters(request)
+        queryset = queries.export_queryset(
+            city=city,
+            since=to_aware_start(date_from) if date_from else None,
+            until=to_aware_end(date_to) if date_to else None,
         )
 
-    if date_from and date_to and date_from > date_to:
-        return JsonResponse(
-            {
-                "error": {
-                    "status": 400,
-                    "detail": "El rango es inválido: 'from' es posterior a 'to'.",
-                }
-            },
-            status=400,
+        stamp = timezone.now().strftime("%Y%m%d-%H%M%S")
+        utf8_name = f"weather-{city.lower().replace(' ', '-')}-{stamp}.csv" if city else f"weather-{stamp}.csv"
+        ascii_name = f"weather-{_ascii_slug(city)}-{stamp}.csv" if city else f"weather-{stamp}.csv"
+
+        response = StreamingHttpResponse(
+            _csv_rows(queryset), content_type="text/csv; charset=utf-8"
         )
-
-    queryset = queries.export_queryset(
-        city=city,
-        since=to_aware_start(date_from) if date_from else None,
-        until=to_aware_end(date_to) if date_to else None,
-    )
-
-    stamp = timezone.now().strftime("%Y%m%d-%H%M%S")
-    suffix = f"-{city.lower().replace(' ', '-')}" if city else ""
-    filename = f"weather{suffix}-{stamp}.csv"
-
-    response = StreamingHttpResponse(
-        _csv_rows(queryset), content_type="text/csv; charset=utf-8"
-    )
-    response["Content-Disposition"] = f'attachment; filename="{filename}"'
-    # Never let a proxy cache a point-in-time export.
-    response["Cache-Control"] = "no-store"
-    logger.info("csv export city=%s from=%s to=%s", city, date_from, date_to)
-    return response
+        response["Content-Disposition"] = (
+            f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(utf8_name)}"
+        )
+        response["Cache-Control"] = "no-store"
+        logger.info("csv export city=%s from=%s to=%s", city, date_from, date_to)
+        return response
 
 
-# ---------------------------------------------------------------------------
-# GET /api/dashboard-data/
-# ---------------------------------------------------------------------------
-class DashboardDataView(CsrfProtectedAPIView):
+class DashboardDataView(APIView):
     def get(self, request: Request) -> Response:
         raw_cities = request.query_params.get("cities")
-
-        if raw_cities:
-            cities = normalize_city_list(
-                raw_cities, limit=settings.WEATHER_MAX_CITIES_PER_REQUEST
-            )
-        else:
-            cities = queries.available_cities()[:2]
+        cities = (
+            normalize_city_list(raw_cities, limit=settings.WEATHER_MAX_CITIES_PER_REQUEST)
+            if raw_cities
+            else queries.available_cities()[:2]
+        )
 
         window_hours = settings.WEATHER_SERIES_HOURS
         bucket_seconds = queries.bucket_seconds_for(window_hours)
         since = timezone.now() - timedelta(hours=window_hours)
 
-        if not cities:
-            return Response(
-                {
-                    "generated_at": iso_z(timezone.now()),
-                    "window_hours": window_hours,
-                    "bucket_seconds": bucket_seconds,
-                    "refresh_interval_seconds": settings.WEATHER_FETCH_INTERVAL_SECONDS,
-                    "provider_configured": openweather.is_configured(),
-                    "cities": [],
-                    "series": [],
-                    "degraded": False,
-                }
+        items: list[dict[str, Any]] = []
+        series_points: list[dict[str, Any]] = []
+        degraded = False
+
+        if cities:
+            snapshots.touch_tracked_cities(cities)
+            current = snapshots.get_snapshots(cities)
+            stats_by_city = {
+                name.casefold(): values
+                for name, values in queries.city_stats(cities, since=since).items()
+            }
+
+            for city, snap in zip(cities, current):
+                canonical_city = snap["city"] if snap else city
+                items.append(
+                    {
+                        "city": canonical_city,
+                        "current": snap,
+                        "stats": stats_by_city.get(city.casefold()),
+                        "status": "ok" if snap else "no_data",
+                    }
+                )
+
+            degraded = any(
+                snap is not None and snap.get("source") == snapshots.SOURCE_DB_FALLBACK
+                for snap in current
             )
-
-        # This is the write that makes realtime honest: the cities someone is
-        # actually looking at are the ones the beat scheduler keeps refreshing.
-        snapshots.touch_tracked_cities(cities)
-
-        current = snapshots.get_snapshots(cities)
-        stats = queries.city_stats(cities, since=since)
-
-        items = []
-        for city, snap in zip(cities, current):
-            items.append(
-                {
-                    "city": city,
-                    "current": snap,
-                    "stats": stats.get(city),
-                    "status": "ok" if snap else "no_data",
-                }
+            series_points = queries.series(
+                cities, since=since, bucket_seconds=bucket_seconds
             )
-
-        degraded = any(
-            snap is not None and snap.get("source") == snapshots.SOURCE_DB_FALLBACK
-            for snap in current
-        )
 
         return Response(
             {
@@ -201,21 +170,15 @@ class DashboardDataView(CsrfProtectedAPIView):
                 "window_hours": window_hours,
                 "bucket_seconds": bucket_seconds,
                 "refresh_interval_seconds": settings.WEATHER_FETCH_INTERVAL_SECONDS,
-                # Lets the UI distinguish "nobody configured a provider key" from
-                # "the provider is down right now". They look identical in
-                # `source` but mean very different things to the person watching.
                 "provider_configured": openweather.is_configured(),
                 "cities": items,
-                "series": queries.series(cities, since=since, bucket_seconds=bucket_seconds),
+                "series": series_points,
                 "degraded": degraded,
             }
         )
 
 
-# ---------------------------------------------------------------------------
-# GET /api/cities/
-# ---------------------------------------------------------------------------
-class CitiesView(CsrfProtectedAPIView):
+class CitiesView(APIView):
     def get(self, request: Request) -> Response:
         return Response(
             {
@@ -225,14 +188,14 @@ class CitiesView(CsrfProtectedAPIView):
         )
 
 
-# ---------------------------------------------------------------------------
-# GET /api/health/deps/
-# ---------------------------------------------------------------------------
-class HealthDepsView(CsrfProtectedAPIView):
+@method_decorator(never_cache, name="dispatch")
+class HealthDepsView(APIView):
     def get(self, request: Request) -> Response:
+        postgres = self._postgres()
+        postgres_up = postgres["status"] == "up"
         return Response(
             {
-                "postgres": self._postgres(),
+                "postgres": postgres,
                 "redis": self._redis(),
                 "openweather": {
                     "configured": openweather.is_configured(),
@@ -246,9 +209,11 @@ class HealthDepsView(CsrfProtectedAPIView):
                     "refresh_interval_seconds": settings.WEATHER_FETCH_INTERVAL_SECONDS,
                     "tracked_city_window_minutes": settings.WEATHER_TRACKED_CITY_WINDOW_MINUTES,
                     "error_cache_ttl_seconds": settings.WEATHER_ERROR_CACHE_TTL_SECONDS,
-                    "tracked_cities": snapshots.tracked_cities(),
+                    "tracked_cities": snapshots.tracked_cities() if postgres_up else [],
                 },
-                "latest_observations": queries.latest_observation_per_city(),
+                "latest_observations": (
+                    queries.latest_observation_per_city() if postgres_up else []
+                ),
             }
         )
 
@@ -284,10 +249,7 @@ class HealthDepsView(CsrfProtectedAPIView):
         }
 
 
-# ---------------------------------------------------------------------------
-# GET /api/csrf/
-# ---------------------------------------------------------------------------
 @method_decorator(ensure_csrf_cookie, name="dispatch")
-class CsrfView(CsrfProtectedAPIView):
+class CsrfView(APIView):
     def get(self, request: Request) -> Response:
         return Response({"detail": "csrf cookie set"})

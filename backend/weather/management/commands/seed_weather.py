@@ -2,6 +2,7 @@ import math
 import random
 import zlib
 from datetime import timedelta
+from typing import Any
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
@@ -9,24 +10,25 @@ from django.db import transaction
 from django.utils import timezone
 
 from weather.models import WeatherData
+from weather.validation import normalize_city
 
-HOURS_OF_HISTORY = 24
 STEP_MINUTES = 5
 
 
 def _profile(city: str) -> tuple[float, float, float, float]:
     rng = random.Random(zlib.crc32(city.encode("utf-8")) & 0xFFFFFFFF)
-    base_temperature = rng.uniform(12.0, 26.0)
-    amplitude = rng.uniform(3.0, 7.0)
-    humidity_base = rng.uniform(45.0, 75.0)
-    wind_base = rng.uniform(1.5, 6.0)
-    return base_temperature, amplitude, humidity_base, wind_base
+    return (
+        rng.uniform(12.0, 26.0),
+        rng.uniform(3.0, 7.0),
+        rng.uniform(45.0, 75.0),
+        rng.uniform(1.5, 6.0),
+    )
 
 
 class Command(BaseCommand):
     help = "Seed synthetic weather history for the demo (idempotent)."
 
-    def add_arguments(self, parser) -> None:
+    def add_arguments(self, parser: Any) -> None:
         parser.add_argument(
             "--cities",
             default="",
@@ -38,7 +40,7 @@ class Command(BaseCommand):
             help="Seed even when the table already has rows.",
         )
 
-    def handle(self, *args, **options) -> None:
+    def handle(self, *args: Any, **options: Any) -> None:
         if WeatherData.objects.exists() and not options["force"]:
             self.stdout.write(
                 self.style.WARNING(
@@ -49,17 +51,18 @@ class Command(BaseCommand):
 
         raw_cities = options["cities"].strip()
         cities = (
-            [c.strip() for c in raw_cities.split(",") if c.strip()]
+            [normalize_city(c) for c in raw_cities.split(",") if c.strip()]
             if raw_cities
-            else settings.WEATHER_SEED_CITIES
+            else [normalize_city(c) for c in settings.WEATHER_SEED_CITIES]
         )
 
         if not cities:
             self.stdout.write(self.style.ERROR("No cities to seed."))
             return
 
+        hours = settings.WEATHER_SERIES_HOURS
         now = timezone.now().replace(second=0, microsecond=0)
-        steps = int(HOURS_OF_HISTORY * 60 / STEP_MINUTES)
+        steps = int(hours * 60 / STEP_MINUTES)
         total = 0
 
         with transaction.atomic():
@@ -71,14 +74,9 @@ class Command(BaseCommand):
                 for step in range(steps):
                     moment = now - timedelta(minutes=STEP_MINUTES * (steps - step))
                     hour_of_day = moment.hour + moment.minute / 60.0
-                    # Daily cycle peaking mid-afternoon, plus bounded noise.
                     swing = math.sin(2 * math.pi * (hour_of_day - 9.0) / 24.0)
                     temperature = base_temperature + amplitude * swing + rng.uniform(-0.6, 0.6)
-                    humidity = (
-                        humidity_base
-                        - 12.0 * swing
-                        + rng.uniform(-4.0, 4.0)
-                    )
+                    humidity = humidity_base - 12.0 * swing + rng.uniform(-4.0, 4.0)
                     wind_speed = max(0.0, wind_base + rng.uniform(-1.2, 1.8))
 
                     batch.append(
@@ -98,7 +96,6 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(
                 f"Seeded {total} synthetic observations across {len(cities)} cities "
-                f"({HOURS_OF_HISTORY}h at {STEP_MINUTES}min steps). These are NOT "
-                f"measured values."
+                f"({hours}h at {STEP_MINUTES}min steps). These are NOT measured values."
             )
         )

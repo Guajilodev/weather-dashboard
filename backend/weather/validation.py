@@ -7,11 +7,6 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 _WHITESPACE = re.compile(r"\s+")
-# Anchored, allow-listed character class. No quotes, no semicolons, no comment
-# markers: an invalid city never becomes part of a query in the first place.
-_CITY_RE = re.compile(settings.WEATHER_CITY_PATTERN)
-
-MAX_CITY_LENGTH = settings.WEATHER_CITY_MAX_LENGTH
 
 
 def normalize_city(raw: Any) -> str:
@@ -19,14 +14,15 @@ def normalize_city(raw: Any) -> str:
         raise ValidationError("La ciudad debe ser texto.")
 
     city = _WHITESPACE.sub(" ", raw).strip()
+    max_length = settings.WEATHER_CITY_MAX_LENGTH
 
     if not city:
         raise ValidationError("La ciudad no puede estar vacía.")
-    if len(city) > MAX_CITY_LENGTH:
-        raise ValidationError(f"La ciudad no puede superar {MAX_CITY_LENGTH} caracteres.")
-    if not _CITY_RE.match(city):
+    if len(city) > max_length:
+        raise ValidationError(f"La ciudad no puede superar {max_length} caracteres.")
+    if not re.match(settings.WEATHER_CITY_PATTERN, city):
         raise ValidationError(
-            "La ciudad contiene caracteres no permitidos. Usá letras, números, "
+            "La ciudad contiene caracteres no permitidos. Usa letras, números, "
             "espacios, puntos, guiones o apóstrofes."
         )
     return city
@@ -36,19 +32,22 @@ def normalize_city_list(raw: str | None, *, limit: int | None = None) -> list[st
     if not raw:
         return []
 
-    limit = limit or settings.WEATHER_MAX_CITIES_PER_REQUEST
+    max_cities = settings.WEATHER_MAX_CITIES_PER_REQUEST if limit is None else limit
     cities: list[str] = []
+    seen: set[str] = set()
     for chunk in raw.split(","):
         if not chunk.strip():
             continue
         city = normalize_city(chunk)
-        if city not in cities:
+        key = city.casefold()
+        if key not in seen:
+            seen.add(key)
             cities.append(city)
 
     if not cities:
-        raise ValidationError("Indicá al menos una ciudad.")
-    if len(cities) > limit:
-        raise ValidationError(f"Se permiten como máximo {limit} ciudades por pedido.")
+        raise ValidationError("Indica al menos una ciudad.")
+    if len(cities) > max_cities:
+        raise ValidationError(f"Se permiten como máximo {max_cities} ciudades por pedido.")
     return cities
 
 
@@ -73,6 +72,5 @@ def iso_z(moment: datetime) -> str:
     return moment.astimezone(dt_timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def age_seconds(moment: datetime, *, now: datetime | None = None) -> int:
-    now = now or timezone.now()
-    return max(0, int((now - moment).total_seconds()))
+def age_seconds(moment: datetime) -> int:
+    return max(0, int((timezone.now() - moment).total_seconds()))

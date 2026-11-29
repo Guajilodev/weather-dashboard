@@ -10,6 +10,7 @@ from weather.validation import age_seconds, iso_z
 logger = logging.getLogger("weather.realtime")
 
 WEATHER_GROUP = "weather"
+SOURCE_LIVE = "live"
 
 
 def snapshot_payload(row: WeatherData, source: str) -> dict[str, Any]:
@@ -24,7 +25,7 @@ def snapshot_payload(row: WeatherData, source: str) -> dict[str, Any]:
     }
 
 
-def broadcast_observation(row: WeatherData, source: str = "live") -> None:
+def broadcast_observation(row: WeatherData, source: str = SOURCE_LIVE) -> None:
     channel_layer = get_channel_layer()
     if channel_layer is None:
         logger.warning("no channel layer configured; skipping broadcast")
@@ -39,7 +40,6 @@ def broadcast_observation(row: WeatherData, source: str = "live") -> None:
     try:
         async_to_sync(channel_layer.group_send)(WEATHER_GROUP, message)
     except Exception:
-        # Never let fan-out break a write path.
         logger.exception("broadcast failed city=%s", row.city)
     else:
         logger.info("broadcast sent city=%s timestamp=%s", row.city, row.timestamp)

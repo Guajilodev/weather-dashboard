@@ -5,21 +5,16 @@ from django.utils import timezone
 
 
 class WeatherData(models.Model):
-    city = models.CharField(max_length=80, db_index=True)
+    city = models.CharField(max_length=80)
     temperature = models.DecimalField(max_digits=5, decimal_places=2)
     humidity = models.SmallIntegerField()
     wind_speed = models.DecimalField(max_digits=5, decimal_places=2)
     timestamp = models.DateTimeField(default=timezone.now, db_index=True)
 
     class Meta:
-        ordering = ["-timestamp"]
-        verbose_name = "weather observation"
-        verbose_name_plural = "weather observations"
+        ordering = ["-timestamp", "-id"]
         indexes = [
             models.Index(fields=["city", "-timestamp"], name="weather_city_ts_desc"),
-            # Functional index matching the actual iexact predicate: the query is
-            # `UPPER(city) = UPPER(%s) ORDER BY timestamp DESC`, so the index has
-            # to be built over the same expression and the same ordering.
             models.Index(
                 Upper("city"),
                 F("timestamp").desc(),
@@ -43,15 +38,13 @@ class WeatherData(models.Model):
 
 class TrackedCity(models.Model):
     city = models.CharField(max_length=80, unique=True)
-    last_requested_at = models.DateTimeField(default=timezone.now, db_index=True)
+    last_requested_at = models.DateTimeField(default=timezone.now)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["-last_requested_at"]
-        verbose_name = "tracked city"
-        verbose_name_plural = "tracked cities"
         indexes = [
-            models.Index(fields=["last_requested_at"], name="tracked_last_req_desc"),
+            models.Index(fields=["-last_requested_at"], name="tracked_last_req_desc"),
         ]
 
     def __str__(self) -> str:

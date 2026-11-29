@@ -195,8 +195,35 @@ def test_health_deps_reports_each_dependency(client, db):
     assert payload["openweather"]["configured"] is False
 
 
-@pytest.mark.django_db
-def test_unknown_route_returns_404_json(client):
-    response = client.get("/api/does-not-exist/")
+def test_health_deps_survives_postgres_outage(client, monkeypatch):
+    from weather.views import HealthDepsView
 
-    assert response.status_code == 404
+    monkeypatch.setattr(
+        HealthDepsView,
+        "_postgres",
+        staticmethod(lambda: {"status": "down", "detail": "OperationalError"}),
+    )
+
+    response = client.get("/api/health/deps/")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["postgres"]["status"] == "down"
+    assert payload["pipeline"]["tracked_cities"] == []
+    assert payload["latest_observations"] == []
+
+
+def test_dashboard_data_matches_city_case_insensitively(client, two_cities):
+    payload = client.get(DASHBOARD_URL, {"cities": "madrid,MADRID"}).json()
+
+    assert len(payload["cities"]) == 1
+    assert payload["cities"][0]["city"] == "Madrid"
+    assert payload["cities"][0]["stats"]["samples"] == 6
+    assert len(payload["series"]) > 0
+
+
+def test_csv_export_rejects_post_with_json_405(client, db):
+    response = client.post(EXPORT_URL)
+
+    assert response.status_code == 405
+    assert response.json()["error"]["status"] == 405

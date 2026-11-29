@@ -44,6 +44,7 @@ def test_persisted_observation_is_pushed_to_clients(db):
     message = async_to_sync(scenario)()
 
     assert message["event"] == "weather.update"
+    assert "type" not in message
     assert message["payload"]["city"] == "Madrid"
     assert message["payload"]["temperature"] == 19.5
     assert message["payload"]["source"] == "live"

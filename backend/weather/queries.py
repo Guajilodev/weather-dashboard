@@ -1,34 +1,36 @@
+from collections.abc import Iterable
 from datetime import datetime, timezone as dt_timezone
-from typing import Any, Iterable
+from typing import Any
 
-from django.db.models import Avg, Count, IntegerField, Max, Min, QuerySet
-from django.db.models.functions import Cast, Extract
+from django.conf import settings
+from django.db.models import Avg, BigIntegerField, Count, Max, Min, QuerySet
+from django.db.models.functions import Cast, Extract, Floor, Upper
 
 from weather.models import TrackedCity, WeatherData
+from weather.validation import age_seconds, iso_z
 
-# How many points one city contributes to a chart. Above this the client starts
-# thinning the line anyway, so we save the bandwidth and the JSON parse.
 TARGET_SERIES_POINTS = 180
-
-# Hard ceiling for the CSV export. Anything larger is a data-extraction job, not
-# a dashboard feature, and streaming 10M rows through a browser download is an
-# outage waiting to happen.
 MAX_EXPORT_ROWS = 50_000
 
 
 def bucket_seconds_for(window_hours: int) -> int:
-    from django.conf import settings
-
-    if window_hours <= 0:
-        window_hours = 1
-    raw = int(window_hours * 3600 / TARGET_SERIES_POINTS)
+    hours = window_hours if window_hours > 0 else 1
+    raw = int(hours * 3600 / TARGET_SERIES_POINTS)
     return max(settings.WEATHER_FETCH_INTERVAL_SECONDS, raw, 1)
 
 
-def _bucketed(queryset: QuerySet[WeatherData], bucket_seconds: int) -> QuerySet:
+def _bucketed(queryset: QuerySet[WeatherData], bucket_seconds: int) -> QuerySet[WeatherData]:
     return queryset.annotate(
-        bucket=Cast(Extract("timestamp", "epoch") / bucket_seconds, IntegerField())
+        bucket=Cast(
+            Floor(Extract("timestamp", "epoch") / bucket_seconds),
+            BigIntegerField(),
+        )
     )
+
+
+def _filter_by_cities(queryset: QuerySet[WeatherData], cities: list[str]) -> QuerySet[WeatherData]:
+    upper_cities = [city.upper() for city in cities]
+    return queryset.annotate(city_upper=Upper("city")).filter(city_upper__in=upper_cities)
 
 
 def series(
@@ -41,7 +43,9 @@ def series(
     if not city_list:
         return []
 
-    queryset = WeatherData.objects.filter(city__in=city_list, timestamp__gte=since)
+    queryset = _filter_by_cities(
+        WeatherData.objects.filter(timestamp__gte=since), city_list
+    )
     rows = (
         _bucketed(queryset, bucket_seconds)
         .values("city", "bucket")
@@ -58,7 +62,7 @@ def series(
         moment = datetime.fromtimestamp(row["bucket"] * bucket_seconds, tz=dt_timezone.utc)
         points.append(
             {
-                "timestamp": moment.isoformat().replace("+00:00", "Z"),
+                "timestamp": iso_z(moment),
                 "city": row["city"],
                 "temperature": round(float(row["temperature"]), 2),
                 "humidity": round(float(row["humidity"]), 1),
@@ -74,7 +78,7 @@ def city_stats(cities: Iterable[str], *, since: datetime) -> dict[str, dict[str,
         return {}
 
     rows = (
-        WeatherData.objects.filter(city__in=city_list, timestamp__gte=since)
+        _filter_by_cities(WeatherData.objects.filter(timestamp__gte=since), city_list)
         .values("city")
         .annotate(
             samples=Count("id"),
@@ -89,9 +93,8 @@ def city_stats(cities: Iterable[str], *, since: datetime) -> dict[str, dict[str,
 
     stats: dict[str, dict[str, Any]] = {}
     for row in rows:
-        count = int(row["samples"])
         stats[row["city"]] = {
-            "samples": count,
+            "samples": int(row["samples"]),
             "min_temperature": _round(row["min_temperature"], 2),
             "max_temperature": _round(row["max_temperature"], 2),
             "avg_temperature": _round(row["avg_temperature"], 2),
@@ -110,17 +113,14 @@ def _round(value: Any, places: int) -> float | None:
 
 def available_cities() -> list[str]:
     with_data = set(
-        WeatherData.objects.order_by("city").values_list("city", flat=True).distinct()
+        WeatherData.objects.order_by().values_list("city", flat=True).distinct()
     )
-    tracked = set(TrackedCity.objects.order_by("city").values_list("city", flat=True))
+    tracked = set(TrackedCity.objects.values_list("city", flat=True))
     return sorted(with_data | tracked, key=str.casefold)
 
 
 def latest_observation_per_city() -> list[dict[str, Any]]:
-    from weather.validation import age_seconds, iso_z
-
     rows = WeatherData.objects.order_by("city", "-timestamp").distinct("city")
-
     result = [
         {
             "city": row.city,
@@ -133,17 +133,26 @@ def latest_observation_per_city() -> list[dict[str, Any]]:
     return sorted(result, key=lambda item: item["city"].casefold())
 
 
-def export_queryset(
+def weather_queryset(
     *,
     city: str | None,
     since: datetime | None,
     until: datetime | None,
 ) -> QuerySet[WeatherData]:
-    queryset = WeatherData.objects.all().order_by("-timestamp", "id")
+    queryset = WeatherData.objects.all()
     if city:
         queryset = queryset.filter(city__iexact=city)
     if since:
         queryset = queryset.filter(timestamp__gte=since)
     if until:
         queryset = queryset.filter(timestamp__lte=until)
-    return queryset[:MAX_EXPORT_ROWS]
+    return queryset
+
+
+def export_queryset(
+    *,
+    city: str | None,
+    since: datetime | None,
+    until: datetime | None,
+) -> QuerySet[WeatherData]:
+    return weather_queryset(city=city, since=since, until=until)[:MAX_EXPORT_ROWS]

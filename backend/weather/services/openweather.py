@@ -1,18 +1,19 @@
 import logging
-import time as time_module
+import math
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone as dt_timezone
 from decimal import Decimal, InvalidOperation
+from typing import Any
 
 import requests
 from django.conf import settings
 
 logger = logging.getLogger("weather.openweather")
 
-# One retry, only for transient failures. Retrying a 404 or a 401 is pointless
-# and retrying a 429 makes things worse.
 _MAX_ATTEMPTS = 2
 _RETRY_BACKOFF_SECONDS = 0.4
+_SESSION = requests.Session()
 
 
 class OpenWeatherError(Exception):
@@ -44,14 +45,22 @@ class Observation:
     observed_at: datetime
 
 
-def _quantize(value: float | Decimal, places: str = "0.01") -> Decimal:
+def _quantize(value: Any, places: str = "0.01") -> Decimal:
+    if isinstance(value, bool):
+        raise InvalidProviderPayload(f"valor numérico inválido: {value!r}")
     try:
-        return Decimal(str(value)).quantize(Decimal(places))
-    except (InvalidOperation, ValueError) as exc:
+        numeric = float(value)
+    except (TypeError, ValueError) as exc:
+        raise InvalidProviderPayload(f"valor numérico inválido: {value!r}") from exc
+    if not math.isfinite(numeric):
+        raise InvalidProviderPayload(f"valor numérico inválido: {value!r}")
+    try:
+        return Decimal(str(numeric)).quantize(Decimal(places))
+    except InvalidOperation as exc:
         raise InvalidProviderPayload(f"valor numérico inválido: {value!r}") from exc
 
 
-def _parse_payload(payload: dict, city: str) -> Observation:
+def _parse_payload(payload: dict[str, Any], city: str) -> Observation:
     parsed_at = datetime.now(tz=dt_timezone.utc)
 
     try:
@@ -61,21 +70,23 @@ def _parse_payload(payload: dict, city: str) -> Observation:
     except (KeyError, TypeError, ValueError) as exc:
         raise InvalidProviderPayload("respuesta sin bloque 'main' utilizable") from exc
 
-    wind = payload.get("wind") or {}
+    wind = payload.get("wind")
+    if wind is None:
+        wind = {}
+    elif not isinstance(wind, dict):
+        raise InvalidProviderPayload("bloque 'wind' inválido")
     wind_speed = _quantize(wind.get("speed", 0))
 
     if not -100 <= float(temperature) <= 100:
         raise InvalidProviderPayload(f"temperatura fuera de rango: {temperature}")
     if not 0 <= humidity <= 100:
         raise InvalidProviderPayload(f"humedad fuera de rango: {humidity}")
-    if float(wind_speed) < 0:
-        raise InvalidProviderPayload(f"viento negativo: {wind_speed}")
+    if not 0 <= float(wind_speed) <= 999.99:
+        raise InvalidProviderPayload(f"viento fuera de rango: {wind_speed}")
 
-    # `dt` is the provider's measurement instant. Fall back to our clock when it
-    # is absent rather than dropping an otherwise usable reading.
     observed_at = parsed_at
     raw_dt = payload.get("dt")
-    if isinstance(raw_dt, (int, float)):
+    if isinstance(raw_dt, (int, float)) and not isinstance(raw_dt, bool):
         try:
             observed_at = datetime.fromtimestamp(raw_dt, tz=dt_timezone.utc)
         except (OverflowError, OSError, ValueError):
@@ -104,32 +115,31 @@ def fetch_current(city: str) -> Observation:
         "q": city,
         "appid": settings.OPENWEATHER_API_KEY,
         "units": settings.OPENWEATHER_UNITS,
-        "lang": settings.OPENWEATHER_LANG,
     }
 
-    last_error: Exception | None = None
+    last_error_name = "unknown"
 
     for attempt in range(1, _MAX_ATTEMPTS + 1):
-        started = time_module.monotonic()
+        started = time.monotonic()
         try:
-            response = requests.get(
+            response = _SESSION.get(
                 settings.OPENWEATHER_BASE_URL,
                 params=params,
                 timeout=settings.OPENWEATHER_TIMEOUT_SECONDS,
             )
-        except requests.Timeout as exc:
-            last_error = exc
+        except requests.Timeout:
+            last_error_name = "Timeout"
             logger.warning("openweather timeout city=%s attempt=%s", city, attempt)
         except requests.RequestException as exc:
-            last_error = exc
+            last_error_name = type(exc).__name__
             logger.warning(
                 "openweather connection error city=%s attempt=%s error=%s",
                 city,
                 attempt,
-                exc,
+                last_error_name,
             )
         else:
-            elapsed_ms = int((time_module.monotonic() - started) * 1000)
+            elapsed_ms = int((time.monotonic() - started) * 1000)
 
             if response.status_code == 404:
                 logger.info("openweather city not found city=%s", city)
@@ -148,7 +158,7 @@ def fetch_current(city: str) -> Observation:
                 raise ProviderUnavailable("La API meteorológica aplicó un límite de uso.")
 
             if response.status_code >= 500:
-                last_error = ProviderUnavailable(f"HTTP {response.status_code}")
+                last_error_name = f"HTTP {response.status_code}"
                 logger.warning(
                     "openweather server error city=%s status=%s attempt=%s",
                     city,
@@ -183,8 +193,8 @@ def fetch_current(city: str) -> Observation:
                 return observation
 
         if attempt < _MAX_ATTEMPTS:
-            time_module.sleep(_RETRY_BACKOFF_SECONDS)
+            time.sleep(_RETRY_BACKOFF_SECONDS)
 
     raise ProviderUnavailable(
-        f"La API meteorológica no respondió para {city!r}: {last_error}"
+        f"La API meteorológica no respondió para {city!r}: {last_error_name}"
     )
