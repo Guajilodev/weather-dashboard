@@ -21,8 +21,6 @@ The dry run is not ceremony: every `grounded` case must have real rows behind it
 otherwise the eval set itself is lying and the score would be meaningless.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os

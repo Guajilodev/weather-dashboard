@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import logging
 
 from channels.generic.websocket import AsyncJsonWebsocketConsumer

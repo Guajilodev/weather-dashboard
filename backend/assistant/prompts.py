@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 SYSTEM_PROMPT = """\
 Sos el asistente del Weather Dashboard. Respondés en español, breve y concreto, \
 sobre el histórico climático que la aplicación ya tiene guardado.

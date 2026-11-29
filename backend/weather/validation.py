@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 from datetime import date, datetime, time, timezone as dt_timezone
 from typing import Any
