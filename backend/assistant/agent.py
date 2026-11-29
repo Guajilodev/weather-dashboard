@@ -1,23 +1,3 @@
-"""The agent loop: LiteLLM + typed tools + structural abstention.
-
-Why LiteLLM and not a provider SDK: `LLM_MODEL` in the environment is the only
-thing that selects a provider. `groq/openai/gpt-oss-120b`, `groq/llama-3.3-70b`,
-`openai/gpt-4o-mini`, `ollama/llama3.1` are all the same code path. There is no
-import to change and no vendor lock-in, which is exactly what the brief asks for.
-
-Two rules are enforced by the loop, not by the prompt:
-
-1. **Bounded tool use.** At most `LLM_MAX_TOOL_ITERATIONS` rounds. On exhaustion the
-   model gets one final text-only turn instead of looping until it burns the budget.
-2. **Abstention when the data is empty.** If every tool in a round returned zero
-   rows, the model is forced into a text-only turn with an explicit instruction not
-   to invent numbers. A prompt can be ignored; a turn with `tools=None` cannot call
-   a tool that does not exist and cannot fabricate a result it never received.
-
-Secrets never reach the log: on a provider error only the exception *class name* is
-recorded. Provider errors can echo request headers, and those carry the API key.
-"""
-
 from __future__ import annotations
 
 import json
@@ -94,7 +74,6 @@ class AgentOutcome:
 # Helpers
 # ---------------------------------------------------------------------------
 def _requires_api_key() -> bool:
-    """Ollama runs locally and needs no key; every hosted provider does."""
     return not settings.LLM_MODEL.strip().lower().startswith("ollama/")
 
 
@@ -172,7 +151,6 @@ def _completion(messages: list[dict[str, Any]], *, tools: list[dict] | None = No
 # The loop
 # ---------------------------------------------------------------------------
 def run_agent(conversation: Conversation) -> AgentOutcome:
-    """Run the agent for the conversation's latest user message."""
     started = time.monotonic()
     model = settings.LLM_MODEL
 
@@ -301,7 +279,6 @@ def run_agent(conversation: Conversation) -> AgentOutcome:
 # Persistence
 # ---------------------------------------------------------------------------
 def answer(conversation: Conversation) -> tuple[Message, AgentRun]:
-    """Run the agent for the conversation and persist message, run and tool calls."""
     outcome = run_agent(conversation)
 
     message = Message.objects.create(

@@ -113,7 +113,6 @@ def expected_rows(case: dict[str, Any]) -> int:
 
 
 def validate_case(case: dict[str, Any]) -> list[str]:
-    """Dry-run check: is the eval set answerable with the data that exists?"""
     problems: list[str] = []
     expected = case["expected"]
     verdict = expected["verdict"]

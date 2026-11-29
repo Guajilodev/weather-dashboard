@@ -1,26 +1,3 @@
-"""HTTP API for the assistant domain.
-
-Thin views, exactly like weather/views.py: validate input, delegate to
-assistant/agent.py, serialise. The loop, the tools and the abstention rules live
-outside this module so the chat endpoint and a future batch runner share them.
-
-Two decisions worth stating out loud:
-
-* **`POST /messages/` is deliberately not wrapped in a transaction.** `answer()`
-  makes a network call to the LLM provider that can take up to
-  `LLM_TIMEOUT_SECONDS`; holding a Postgres transaction open across it would pin
-  a connection for the whole round trip and stall the beat scheduler behind it.
-  The user's message is therefore committed before the agent runs, which is also
-  the honest behaviour for the persistence requirement: a provider outage must
-  not erase what the person already typed.
-* **No authentication, like the rest of this API** (S6). Conversations are
-  addressed by opaque ids and the whole product runs on a local network without
-  accounts; adding a session here would not change the threat model.
-
-Nothing in this module logs or persists a key, a header or a prompt payload: the
-run record only carries the exception class name, chosen in assistant/agent.py.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -57,11 +34,6 @@ _WHITESPACE = re.compile(r"\s+")
 # Input rules
 # ---------------------------------------------------------------------------
 def _clean_content(raw: Any) -> str:
-    """1..2000 characters after strip, or a 400 in the shared error envelope.
-
-    Type-checked instead of coerced: DRF's CharField would accept `5` and turn it
-    into `"5"`, and a number is never the message somebody meant to send.
-    """
     if not isinstance(raw, str):
         raise ValidationError({"content": ["El mensaje debe ser texto."]})
 
@@ -80,7 +52,6 @@ def _clean_content(raw: Any) -> str:
 
 
 def _clean_conversation_id(body: dict[str, Any]) -> int | None:
-    """Absent or null means "start a new conversation"."""
     if "conversation_id" not in body or body["conversation_id"] is None:
         return None
 
@@ -94,17 +65,10 @@ def _clean_conversation_id(body: dict[str, Any]) -> int | None:
 
 
 def _derive_title(content: str) -> str:
-    """First line of the first user message, collapsed and truncated."""
     return _WHITESPACE.sub(" ", content).strip()[:TITLE_MAX_CHARS].strip()
 
 
 def _with_message_count() -> QuerySet[Conversation]:
-    """Conversations plus their message count, newest activity first.
-
-    The aggregate is annotated rather than counted per row, so the sidebar costs
-    one query instead of one per conversation. `Conversation.Meta.ordering` is
-    `-updated_at`, which is the ordering the chat list needs.
-    """
     return Conversation.objects.annotate(message_count=Count("messages"))
 
 
@@ -122,14 +86,6 @@ def _get_conversation(pk: int, *, with_message_count: bool = True) -> Conversati
 # GET / POST /api/chat/conversations/
 # ---------------------------------------------------------------------------
 class ConversationListView(CsrfProtectedAPIView):
-    """The conversation list, and the way to start an empty conversation.
-
-    The body keeps DRF's `results` key without a page limit: history has to
-    survive a reload (S12) and a local dashboard holds dozens of conversations,
-    so paginating it here would only complicate the sidebar. The key is the
-    paginated shape's, so a page size can be added later without a client change.
-    """
-
     def get(self, request: Request) -> Response:
         return Response(
             {"results": ConversationSerializer(_with_message_count(), many=True).data}
@@ -148,8 +104,6 @@ class ConversationListView(CsrfProtectedAPIView):
 # GET / DELETE /api/chat/conversations/<id>/
 # ---------------------------------------------------------------------------
 class ConversationDetailView(CsrfProtectedAPIView):
-    """One conversation with its full history -- the reload survivor (S12)."""
-
     def get(self, request: Request, pk: int) -> Response:
         conversation = _get_conversation(pk)
         messages = (
@@ -181,14 +135,6 @@ class ConversationDetailView(CsrfProtectedAPIView):
 # POST /api/chat/messages/
 # ---------------------------------------------------------------------------
 class ChatMessageView(CsrfProtectedAPIView):
-    """One turn: store the user's message, run the agent, return both messages.
-
-    Unknown body keys are ignored rather than rejected: the view reads exactly
-    the two fields it declares and passes nothing else to the agent, so there is
-    no injected argument to ride along (unlike the tool schemas, which forbid
-    extras because the model supplies them).
-    """
-
     def post(self, request: Request) -> Response:
         body = request.data
         if not isinstance(body, dict):

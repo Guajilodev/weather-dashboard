@@ -1,12 +1,3 @@
-"""Django settings for the Weather Dashboard backend.
-
-Every tunable is environment-driven and has a safe default, so the stack boots
-with a plain `docker compose up` even when no .env file exists.
-
-Naming convention: WEATHER_* governs the weather pipeline, LLM_* governs the
-assistant (Part B). See env.example for the full catalogue.
-"""
-
 from __future__ import annotations
 
 import os

@@ -1,10 +1,3 @@
-"""Liveness probe used by the Docker healthcheck.
-
-Deliberately dependency-free: it answers "is this process serving HTTP", not
-"are Postgres and Redis reachable". Dependency health lives in
-GET /api/health/deps/, which is for humans and for the demo of degraded mode.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -30,12 +23,6 @@ def health(request) -> JsonResponse:
 
 
 def csrf_failure(request, reason: str = "") -> JsonResponse:
-    """CSRF failure rendered in the API's own error envelope.
-
-    Django answers a rejected token with an HTML page by default, which would be
-    the single place in this API where the client cannot parse the error. The
-    reason string is Django's own and contains no user input.
-    """
     logger.warning("csrf rejected path=%s reason=%s", request.path, reason)
     return JsonResponse(
         {

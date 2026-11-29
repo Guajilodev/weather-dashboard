@@ -1,5 +1,3 @@
-"""Snapshot resolution tests: dedupe, fallback, negative cache, broadcast."""
-
 from __future__ import annotations
 
 from datetime import timedelta
@@ -50,13 +48,6 @@ def test_persist_force_bypasses_the_window(db):
 
 
 def test_persist_does_not_store_the_same_observation_twice(db):
-    """The same observation instant is the same observation, however old it is.
-
-    The provider republishes one instant for minutes. The window used to measure
-    the age of that instant instead of its identity, so any observation older
-    than the fetch interval bypassed the dedupe and was inserted again on every
-    tick: the live database held 50 rows for 5 distinct timestamps.
-    """
     observed_at = timezone.now() - timedelta(minutes=5)
 
     first, first_created = snapshots.persist_observation(
@@ -83,7 +74,6 @@ def test_persist_does_not_store_the_same_observation_twice(db):
 
 
 def test_persist_stores_a_distinct_observation_outside_the_window(db):
-    """Dedupe must key on the observation, never swallow a different one."""
     older = timezone.now() - timedelta(minutes=5)
     newer = older + timedelta(minutes=4)
 

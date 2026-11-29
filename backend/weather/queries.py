@@ -1,15 +1,3 @@
-"""Read-side queries: aggregation and downsampling done in SQL.
-
-Two rules kept this module honest:
-
-1. No Python loop ever iterates a table to build a chart. Postgres aggregates and
-   buckets; Python only maps rows to JSON.
-2. The number of points returned is bounded by contract, not by luck. A 24h
-   window at a 30s refresh interval is ~2880 rows per city; the dashboard asks
-   for two cities, so an unbucketed series is 5760 points that no chart can
-   render usefully.
-"""
-
 from __future__ import annotations
 
 from datetime import datetime, timezone as dt_timezone
@@ -31,11 +19,6 @@ MAX_EXPORT_ROWS = 50_000
 
 
 def bucket_seconds_for(window_hours: int) -> int:
-    """Pick a bucket size so the series stays close to TARGET_SERIES_POINTS.
-
-    Never smaller than the refresh interval: averaging per-second buckets where
-    the data arrives every 30s would just produce empty points.
-    """
     from django.conf import settings
 
     if window_hours <= 0:
@@ -45,7 +28,6 @@ def bucket_seconds_for(window_hours: int) -> int:
 
 
 def _bucketed(queryset: QuerySet[WeatherData], bucket_seconds: int) -> QuerySet:
-    """Annotate each row with its bucket index (epoch // bucket_seconds)."""
     return queryset.annotate(
         bucket=Cast(Extract("timestamp", "epoch") / bucket_seconds, IntegerField())
     )
@@ -57,12 +39,6 @@ def series(
     since: datetime,
     bucket_seconds: int,
 ) -> list[dict[str, Any]]:
-    """Downsampled time series for the given cities.
-
-    One point per (city, bucket); each point is the mean of the observations that
-    fall inside the bucket, which is why the chart stays smooth even when the
-    refresh interval changes.
-    """
     city_list = list(cities)
     if not city_list:
         return []
@@ -95,7 +71,6 @@ def series(
 
 
 def city_stats(cities: Iterable[str], *, since: datetime) -> dict[str, dict[str, Any]]:
-    """Per-city aggregates for the window, keyed by city name."""
     city_list = list(cities)
     if not city_list:
         return {}
@@ -136,11 +111,6 @@ def _round(value: Any, places: int) -> float | None:
 
 
 def available_cities() -> list[str]:
-    """Cities the UI can offer.
-
-    Union of cities that have data and cities currently being tracked, so a city
-    that was just selected appears in the picker even before its first row lands.
-    """
     with_data = set(
         WeatherData.objects.order_by("city").values_list("city", flat=True).distinct()
     )
@@ -149,12 +119,6 @@ def available_cities() -> list[str]:
 
 
 def latest_observation_per_city() -> list[dict[str, Any]]:
-    """Diagnostics view: newest row for every city, with its age in seconds.
-
-    DISTINCT ON is a Postgres feature that Django exposes through
-    `.distinct("city")`. It turns "latest row per city" into one index scan of
-    (city, timestamp DESC) instead of a full table read plus Python grouping.
-    """
     from weather.validation import age_seconds, iso_z
 
     rows = WeatherData.objects.order_by("city", "-timestamp").distinct("city")
@@ -177,7 +141,6 @@ def export_queryset(
     since: datetime | None,
     until: datetime | None,
 ) -> QuerySet[WeatherData]:
-    """Rows for the CSV export, capped and ordered deterministically."""
     queryset = WeatherData.objects.all().order_by("-timestamp", "id")
     if city:
         queryset = queryset.filter(city__iexact=city)

@@ -1,13 +1,3 @@
-"""Serializers.
-
-The only job here is shape. Two details matter:
-
-* Decimal -> float is explicit. DRF serialises DecimalField as a JSON string by
-  default, which would hand the chart `"24.10"` instead of `24.1`.
-* Timestamps are emitted as ISO-8601 with a `Z` suffix so the browser's `Date`
-  parses them without guessing an offset.
-"""
-
 from __future__ import annotations
 
 from rest_framework import serializers
@@ -17,8 +7,6 @@ from weather.validation import iso_z
 
 
 class IsoZDateTimeField(serializers.Field):
-    """UTC timestamp with a trailing Z."""
-
     def to_representation(self, value) -> str:
         return iso_z(value)
 

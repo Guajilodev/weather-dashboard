@@ -1,5 +1,3 @@
-"""Weather HTTP routes, mounted at /api/."""
-
 from __future__ import annotations
 
 from django.urls import path

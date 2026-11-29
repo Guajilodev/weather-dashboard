@@ -1,10 +1,3 @@
-"""WebSocket tests against the real ASGI application.
-
-The consumer is exercised through `config.asgi.application`, so the Origin
-validation, the routing table and the channel layer configuration are all part of
-what is being tested -- not just the consumer class in isolation.
-"""
-
 from __future__ import annotations
 
 from decimal import Decimal
@@ -87,15 +80,6 @@ def test_foreign_origin_is_rejected(db):
 
 
 def test_channel_layer_socket_timeout_outlives_the_blocking_read():
-    """redis-py 8 defaults `socket_timeout` to 5s and channels_redis blocks for 5s.
-
-    When the two deadlines tie, the blocking read loses the race and raises
-    `redis.exceptions.TimeoutError`, which the layer does not catch, so daphne
-    closes every idle WebSocket with 1011. Measured before the fix: 1008 such
-    errors in 60 minutes and no socket surviving a full minute, which also
-    silently demoted the live feed to REST polling. The layer must therefore set
-    a socket timeout strictly above the blocking read.
-    """
     layer = get_channel_layer()
     blocking_timeout = layer.brpop_timeout
     socket_timeout = layer.hosts[0].get("socket_timeout")

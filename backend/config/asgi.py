@@ -1,12 +1,3 @@
-"""ASGI entrypoint: HTTP through Django, WebSockets through Channels.
-
-The WebSocket route is wrapped in AllowedHostsOriginValidator on purpose. Without
-an Origin check, any third-party page could open an authenticated-looking socket
-to this host (cross-site WebSocket hijacking). There is no user authentication in
-this app, but the validator still blocks foreign origins from subscribing to the
-live weather feed.
-"""
-
 from __future__ import annotations
 
 import os

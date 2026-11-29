@@ -1,29 +1,3 @@
-"""Typed tools over the persisted weather history.
-
-The brief's constraints are enforced here, structurally rather than by asking the
-model nicely:
-
-* **No arbitrary SQL.** Every query is built by the Django ORM, which emits
-  bound parameters. There is no string concatenation and no raw cursor in this
-  module.
-* **No shell, no free URLs.** Nothing here can execute a process or reach the
-  network.
-* **Arguments are validated.** Pydantic models with `extra="forbid"` reject any
-  field the schema does not declare, so an injected argument cannot ride along.
-* **Arithmetic happens in Postgres.** `calcular_estadistica` calls Avg/Min/Max;
-  the model never computes a number, it only reads one.
-* **Evidence is part of the result.** Every result carries the filters that were
-  applied and how many rows backed it, which is what lets the agent cite its
-  sources instead of asserting.
-
-Two failure shapes are returned as data, not exceptions, because the agent has to
-react to them:
-
-* `requires_clarification=True` -- an essential argument is missing (the user
-  asked "how hot was it?" without a city). The model must ask, not guess.
-* `ok=False` with an `error` code -- the call was invalid or returned nothing.
-"""
-
 from __future__ import annotations
 
 import json
@@ -113,8 +87,6 @@ class ToolResult:
     latency_ms: int = 0
 
     def to_model_payload(self) -> str:
-        """JSON handed back to the model, bounded so a huge result cannot flood
-        the context window (and the bill)."""
         payload = {
             "ok": self.ok,
             "tool": self.name,
@@ -133,7 +105,6 @@ class ToolResult:
         return text
 
     def to_summary(self) -> dict[str, Any]:
-        """Compact, sanitised record persisted for the run audit."""
         summary: dict[str, Any] = {"filters": self.filters, "row_count": self.count}
         if self.error:
             summary["error"] = self.error
@@ -198,7 +169,6 @@ def _filters_dict(
 # consultar_clima
 # ---------------------------------------------------------------------------
 def consultar_clima(raw_args: dict[str, Any]) -> ToolResult:
-    """Return real rows from the persisted history for a city and date range."""
     started = time.monotonic()
     name = "consultar_clima"
 
@@ -268,7 +238,6 @@ _AGGREGATIONS: dict[str, Callable[[str], Any]] = {
 
 
 def calcular_estadistica(raw_args: dict[str, Any]) -> ToolResult:
-    """Average / min / max of one metric, computed by the database."""
     started = time.monotonic()
     name = "calcular_estadistica"
 
@@ -433,7 +402,6 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
 
 
 def execute_tool(name: str, arguments: dict[str, Any]) -> ToolResult:
-    """Dispatch one tool call. Unknown tools are data, not exceptions."""
     handler = TOOL_HANDLERS.get(name)
     if handler is None:
         logger.warning("unknown tool requested name=%s", name)

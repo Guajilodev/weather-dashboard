@@ -1,11 +1,3 @@
-"""Celery wiring.
-
-Only one periodic task exists: refreshing the cities the dashboard is currently
-watching. Results are intentionally not persisted (`CELERY_TASK_IGNORE_RESULT`):
-nobody reads them, and the database row plus the WebSocket broadcast are the
-real output of the task.
-"""
-
 from __future__ import annotations
 
 import os

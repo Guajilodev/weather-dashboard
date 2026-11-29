@@ -1,14 +1,3 @@
-"""HTTP contract tests for the chat API.
-
-The agent is monkeypatched everywhere: these tests pin the HTTP layer, and a test
-that called a real provider would be slow, non-deterministic and dependent on
-somebody's API key.
-
-The CSRF test uses a client with `enforce_csrf_checks=True`, because Django's
-default test client silently skips the check -- which is exactly how a missing
-CSRF protection survives a green suite.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -23,8 +12,6 @@ MESSAGES_URL = "/api/chat/messages/"
 
 @pytest.fixture
 def fake_answer(monkeypatch):
-    """Replace the agent with a deterministic, provider-free run."""
-
     def _answer(conversation: Conversation) -> tuple[Message, AgentRun]:
         message = Message.objects.create(
             conversation=conversation,

@@ -1,5 +1,3 @@
-"""HTTP contract tests for the weather API."""
-
 from __future__ import annotations
 
 from datetime import timedelta
@@ -69,14 +67,6 @@ def test_city_filter_returns_identical_rows_for_every_spelling(
     client,
     madrid_rows,
 ):
-    """Every spelling of one city must give the same count and the same rows.
-
-    The functional index (UPPER(city), timestamp DESC) exists only so the
-    existing `UPPER(city) = UPPER(%s) ORDER BY timestamp DESC` predicate is
-    index-served. The SQL predicate is unchanged, so this pins the behaviour the
-    index must not disturb: A3's history query stays case-insensitive while it
-    gets faster.
-    """
     payloads = {
         spelling: client.get(LIST_URL, {"city": spelling, "page_size": 100}).json()
         for spelling in ("Madrid", "madrid", "MADRID", "mAdRiD")
@@ -127,8 +117,8 @@ def test_dashboard_data_returns_both_cities_with_stats(client, two_cities):
 def test_dashboard_series_is_downsampled_not_raw(client, two_cities):
     payload = client.get(DASHBOARD_URL, {"cities": "Madrid,Lima"}).json()
 
-    # 24h at the configured bucket size must stay near 180 points per city, far
-    # below the raw row count.
+    # The series is a per-bucket summary for both cities, not the raw rows: the
+    # bound below is 400 points in total and each point carries the aggregates.
     assert payload["bucket_seconds"] >= 30
     assert len(payload["series"]) <= 2 * 200
     assert {"timestamp", "city", "temperature", "humidity", "wind_speed"} <= set(

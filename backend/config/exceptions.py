@@ -1,11 +1,3 @@
-"""Uniform JSON error envelope.
-
-Every failure the API can produce reaches the client in the same shape, so the
-React client has exactly one error-rendering path:
-
-    {"error": {"status": 400, "detail": {...} | "..."}}
-"""
-
 from __future__ import annotations
 
 import logging

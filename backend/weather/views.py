@@ -1,10 +1,3 @@
-"""HTTP API for the weather domain.
-
-Every view here stays thin: validate input, delegate to weather/services or
-weather/queries, serialise. The interesting logic lives outside so the Celery
-task and the agent tools share it.
-"""
-
 from __future__ import annotations
 
 import csv
@@ -47,13 +40,6 @@ logger = logging.getLogger("weather.api")
 # GET /api/weather/
 # ---------------------------------------------------------------------------
 class WeatherListView(CsrfProtectedAPIView):
-    """Paginated history.
-
-    The paginator returns DRF's standard {count, next, previous, results}, and
-    `count` is exactly the `total` AntD's Table needs, so the client never has to
-    guess how many pages exist.
-    """
-
     def get(self, request: Request) -> Response:
         city_raw = request.query_params.get("city")
         city = normalize_city(city_raw) if city_raw else None
@@ -93,8 +79,6 @@ def _csv_cell(value: Any) -> Any:
 
 
 class _CsvEcho:
-    """Minimal .write() sink that lets csv.writer drive a generator."""
-
     def write(self, value: str) -> str:
         return value
 
@@ -117,12 +101,6 @@ def _csv_rows(queryset: Any) -> Iterator[str]:
 
 @require_GET
 def weather_export_csv(request: HttpRequest) -> StreamingHttpResponse | JsonResponse:
-    """Stream the filtered history as CSV.
-
-    A plain Django view, not an APIView: DRF's finalize_response asserts on a
-    DRF Response instance, and a streaming body cannot be one. Validation errors
-    are therefore answered directly here.
-    """
     try:
         city_raw = request.GET.get("city")
         city = normalize_city(city_raw) if city_raw else None
@@ -168,13 +146,6 @@ def weather_export_csv(request: HttpRequest) -> StreamingHttpResponse | JsonResp
 # GET /api/dashboard-data/
 # ---------------------------------------------------------------------------
 class DashboardDataView(CsrfProtectedAPIView):
-    """Everything the dashboard needs, in one round trip.
-
-    Two cities means two snapshots, one downsampled series and one aggregate set.
-    Four separate endpoints would mean four chances to show inconsistent numbers
-    between panels while the beat scheduler writes new rows.
-    """
-
     def get(self, request: Request) -> Response:
         raw_cities = request.query_params.get("cities")
 
@@ -247,12 +218,6 @@ class DashboardDataView(CsrfProtectedAPIView):
 # GET /api/cities/
 # ---------------------------------------------------------------------------
 class CitiesView(CsrfProtectedAPIView):
-    """City picker source.
-
-    Free-text city entry would push a typo straight into an external API call and
-    a database write. Offering the known set keeps input validation meaningful.
-    """
-
     def get(self, request: Request) -> Response:
         return Response(
             {
@@ -266,12 +231,6 @@ class CitiesView(CsrfProtectedAPIView):
 # GET /api/health/deps/
 # ---------------------------------------------------------------------------
 class HealthDepsView(CsrfProtectedAPIView):
-    """Dependency report for humans and for the degraded-mode demo.
-
-    The external provider is deliberately not called here: a health check that
-    burns third-party quota is a health check that causes outages.
-    """
-
     def get(self, request: Request) -> Response:
         return Response(
             {
@@ -332,7 +291,5 @@ class HealthDepsView(CsrfProtectedAPIView):
 # ---------------------------------------------------------------------------
 @method_decorator(ensure_csrf_cookie, name="dispatch")
 class CsrfView(CsrfProtectedAPIView):
-    """Hands the browser the CSRF cookie before its first mutating request."""
-
     def get(self, request: Request) -> Response:
         return Response({"detail": "csrf cookie set"})

@@ -1,5 +1,3 @@
-"""WebSocket consumer for the live weather feed."""
-
 from __future__ import annotations
 
 import logging
@@ -12,18 +10,6 @@ logger = logging.getLogger("weather.consumer")
 
 
 class WeatherConsumer(AsyncJsonWebsocketConsumer):
-    """One group for every connected dashboard.
-
-    A single group is the right shape at this size: each client watches two cities
-    and filters the stream itself. Per-city groups ({city}) are the next step when
-    many clients watch disjoint city sets; the trade-off is written down in the
-    README rather than being silently over-engineered here.
-
-    The socket is a one-way feed. Inbound frames cannot mutate anything: the REST
-    API is the only write path, so there is no command surface to validate or
-    authorise over the socket.
-    """
-
     async def connect(self) -> None:
         await self.channel_layer.group_add(WEATHER_GROUP, self.channel_name)
         await self.accept()
@@ -41,5 +27,4 @@ class WeatherConsumer(AsyncJsonWebsocketConsumer):
             await self.send_json({"event": "pong"})
 
     async def weather_update(self, event: dict) -> None:
-        """Handler for messages of type "weather.update" from the group."""
         await self.send_json(event)

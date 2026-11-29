@@ -1,21 +1,3 @@
-"""Client for the external weather provider.
-
-The whole point of this module is that it fails loudly and quickly, in ways the
-caller can reason about. It never returns partially-filled data: either the
-payload is complete and sane, or it raises OpenWeatherError and the caller falls
-back to the database.
-
-Failure taxonomy the rest of the app relies on:
-
-* OpenWeatherNotConfigured -- no API key. Not an incident: the app is designed
-  to run without one, serving history from the database.
-* CityNotFound            -- the provider does not know that city (HTTP 404).
-  Cached as a negative result so it does not burn quota on every refresh.
-* ProviderUnavailable     -- timeouts, connection errors, 5xx, rate limits.
-* InvalidProviderPayload  -- 2xx with data we cannot trust (missing or
-  impossible values). Treated as an outage, never silently coerced.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -36,29 +18,27 @@ _RETRY_BACKOFF_SECONDS = 0.4
 
 
 class OpenWeatherError(Exception):
-    """Base class for every reason the provider could not be used."""
+    pass
 
 
 class OpenWeatherNotConfigured(OpenWeatherError):
-    """No API key configured."""
+    pass
 
 
 class CityNotFound(OpenWeatherError):
-    """The provider does not know the requested city."""
+    pass
 
 
 class ProviderUnavailable(OpenWeatherError):
-    """Timeouts, connection problems, 5xx or rate limiting."""
+    pass
 
 
 class InvalidProviderPayload(OpenWeatherError):
-    """A 2xx response whose content cannot be trusted."""
+    pass
 
 
 @dataclass(frozen=True)
 class Observation:
-    """A validated current-weather reading."""
-
     city: str
     temperature: Decimal
     humidity: int
@@ -117,10 +97,6 @@ def is_configured() -> bool:
 
 
 def fetch_current(city: str) -> Observation:
-    """Fetch the current weather for `city`.
-
-    Raises a subclass of OpenWeatherError on every failure path.
-    """
     if not is_configured():
         raise OpenWeatherNotConfigured(
             "OPENWEATHER_API_KEY no está configurada; se usa el histórico de la base."

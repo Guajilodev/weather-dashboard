@@ -1,9 +1,3 @@
-"""Assistant HTTP routes, mounted at /api/chat/ by config/urls.py.
-
-Three routes, one per thing the chat screen does: list or start conversations,
-open one (which is also what a page reload hits), and send a message.
-"""
-
 from __future__ import annotations
 
 from django.urls import path

@@ -1,14 +1,3 @@
-"""Celery tasks.
-
-There is exactly one periodic task, and it is the reason the realtime feed is
-honest: it fetches weather for the cities somebody is currently looking at, so
-the WebSocket pushes data no browser request produced.
-
-Failure policy per tick: one city failing never aborts the others, and a tick
-that arrives late is dropped (`expires` in CELERY_BEAT_SCHEDULE) instead of
-building a backlog while the worker was down.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -23,7 +12,6 @@ logger = logging.getLogger("weather.tasks")
 
 @shared_task(name="weather.refresh_tracked_cities", ignore_result=True)
 def refresh_tracked_cities() -> dict[str, Any]:
-    """Refresh every city inside the tracking window."""
     cities = snapshots.tracked_cities()
 
     if not cities:

@@ -1,9 +1,3 @@
-"""Agent tool tests.
-
-These pin the guarantees the brief asks for: real rows only, arithmetic in the
-backend, validated arguments, and an explicit refusal path instead of invention.
-"""
-
 from __future__ import annotations
 
 from datetime import timedelta

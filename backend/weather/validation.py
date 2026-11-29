@@ -1,10 +1,3 @@
-"""Input validation shared by HTTP endpoints and agent tools.
-
-Everything that reaches the database or the external API passes through this
-module first. Keeping the rules in one place means an endpoint cannot be more
-permissive than an agent tool, or vice versa.
-"""
-
 from __future__ import annotations
 
 import re
@@ -24,7 +17,6 @@ MAX_CITY_LENGTH = settings.WEATHER_CITY_MAX_LENGTH
 
 
 def normalize_city(raw: Any) -> str:
-    """Collapse whitespace and strip. Raises ValidationError on anything unusable."""
     if not isinstance(raw, str):
         raise ValidationError("La ciudad debe ser texto.")
 
@@ -43,7 +35,6 @@ def normalize_city(raw: Any) -> str:
 
 
 def normalize_city_list(raw: str | None, *, limit: int | None = None) -> list[str]:
-    """Parse a comma separated city list, preserving order and dropping duplicates."""
     if not raw:
         return []
 
@@ -64,7 +55,6 @@ def normalize_city_list(raw: str | None, *, limit: int | None = None) -> list[st
 
 
 def parse_date_param(raw: str | None, *, field: str) -> date | None:
-    """Parse an ISO-8601 date (YYYY-MM-DD). Returns None when the value is empty."""
     if raw is None or not str(raw).strip():
         return None
     try:
@@ -74,17 +64,14 @@ def parse_date_param(raw: str | None, *, field: str) -> date | None:
 
 
 def to_aware_start(value: date) -> datetime:
-    """Midnight UTC for a calendar date, used as an inclusive lower bound."""
     return datetime.combine(value, time.min, tzinfo=dt_timezone.utc)
 
 
 def to_aware_end(value: date) -> datetime:
-    """Last microsecond of a calendar date, used as an inclusive upper bound."""
     return datetime.combine(value, time.max, tzinfo=dt_timezone.utc)
 
 
 def iso_z(moment: datetime) -> str:
-    """ISO-8601 in UTC with a Z suffix, which is what the client parses."""
     return moment.astimezone(dt_timezone.utc).isoformat().replace("+00:00", "Z")
 
 

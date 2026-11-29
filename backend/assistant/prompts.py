@@ -1,11 +1,3 @@
-"""Prompts for the weather assistant.
-
-The abstention and clarification rules are stated here, but they are not the only
-enforcement: `assistant/agent.py` also forces them structurally when the tools
-come back empty or under-specified. A prompt alone is a request; the loop is the
-guarantee.
-"""
-
 from __future__ import annotations
 
 SYSTEM_PROMPT = """\

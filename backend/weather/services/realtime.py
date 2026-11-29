@@ -1,11 +1,3 @@
-"""WebSocket fan-out for new weather observations.
-
-Broadcasting is deliberately fire-and-forget. A persisted row is already
-durable; if the channel layer is down or Redis hiccups, the correct behaviour is
-to log and keep going, never to fail the request that stored the row. The client
-recovers because it also polls the REST endpoints.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -23,7 +15,6 @@ WEATHER_GROUP = "weather"
 
 
 def snapshot_payload(row: WeatherData, source: str) -> dict[str, Any]:
-    """Wire format of one observation. Shared by HTTP responses and WS events."""
     return {
         "city": row.city,
         "temperature": float(row.temperature),
@@ -36,7 +27,6 @@ def snapshot_payload(row: WeatherData, source: str) -> dict[str, Any]:
 
 
 def broadcast_observation(row: WeatherData, source: str = "live") -> None:
-    """Push one observation to every connected dashboard."""
     channel_layer = get_channel_layer()
     if channel_layer is None:
         logger.warning("no channel layer configured; skipping broadcast")

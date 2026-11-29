@@ -1,16 +1,3 @@
-"""Assistant domain models: conversations, messages, runs and tool calls.
-
-The persistence requirement in the brief has two halves that are easy to conflate:
-
-* conversation history must survive a page reload -> Conversation + Message
-* there must be a short record of runs and tool calls (name, args, sanitised
-  output) -> AgentRun + ToolCall
-
-They are separate tables because they answer different questions. History is what
-the model sees; the run record is what a human uses to audit why the model said
-what it said.
-"""
-
 from __future__ import annotations
 
 from django.db import models
@@ -53,8 +40,6 @@ class Message(models.Model):
 
 
 class AgentRun(models.Model):
-    """One execution of the agent loop that produced one assistant message."""
-
     class Status(models.TextChoices):
         OK = "ok", "ok"
         NO_DATA = "no_data", "no_data"
@@ -89,8 +74,6 @@ class AgentRun(models.Model):
 
 
 class ToolCall(models.Model):
-    """Audit record for one tool invocation inside a run."""
-
     run = models.ForeignKey(AgentRun, related_name="tool_calls", on_delete=models.CASCADE)
     name = models.CharField(max_length=64)
     arguments = models.JSONField(default=dict)
