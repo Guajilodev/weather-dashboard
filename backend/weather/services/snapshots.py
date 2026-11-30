@@ -188,6 +188,11 @@ def _fetch_and_persist(city: str) -> tuple[WeatherData | None, bool, str | None]
         wind_speed=observation.wind_speed,
         observed_at=observation.observed_at,
     )
+    if observation.latitude is not None and observation.longitude is not None:
+        TrackedCity.objects.filter(city__iexact=row.city).update(
+            latitude=observation.latitude,
+            longitude=observation.longitude,
+        )
 
     cache.set(
         _snapshot_key(city),

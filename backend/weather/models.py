@@ -38,6 +38,8 @@ class WeatherData(models.Model):
 
 class TrackedCity(models.Model):
     city = models.CharField(max_length=80, unique=True)
+    latitude = models.FloatField(null=True, blank=True)
+    longitude = models.FloatField(null=True, blank=True)
     last_requested_at = models.DateTimeField(default=timezone.now)
     created_at = models.DateTimeField(auto_now_add=True)
 

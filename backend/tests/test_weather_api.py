@@ -242,3 +242,25 @@ def test_weather_list_date_filter_respects_tz_param(client, db):
     assert utc_count == 0
     assert bogota_count == 1
     assert invalid.status_code == 400
+
+
+def test_dashboard_and_cities_expose_coordinates_for_seeded_and_tracked_cities(client, two_cities):
+    from weather.models import TrackedCity
+
+    TrackedCity.objects.create(city="Customville", latitude=12.3456, longitude=-45.6789)
+
+    cities_payload = client.get("/api/cities/").json()
+    assert cities_payload["coordinates"]["Madrid"] == {"lat": 40.4168, "lon": -3.7038}
+    assert cities_payload["coordinates"]["Lima"] == {"lat": -12.0464, "lon": -77.0428}
+    assert cities_payload["coordinates"]["Customville"] == {"lat": 12.3456, "lon": -45.6789}
+
+    dashboard_payload = client.get(DASHBOARD_URL, {"cities": "Madrid,Customville"}).json()
+    by_city = {item["city"]: item["coordinates"] for item in dashboard_payload["cities"]}
+    assert by_city["Madrid"] == {"lat": 40.4168, "lon": -3.7038}
+    assert by_city["Customville"] == {"lat": 12.3456, "lon": -45.6789}
+
+
+def test_dashboard_unknown_city_returns_null_coordinates(client, db):
+    payload = client.get(DASHBOARD_URL, {"cities": "Atlantis"}).json()
+
+    assert payload["cities"][0]["coordinates"] is None

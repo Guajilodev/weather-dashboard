@@ -1,3 +1,4 @@
+import unicodedata
 from collections.abc import Iterable
 from datetime import datetime, timezone as dt_timezone
 from typing import Any
@@ -11,6 +12,20 @@ from weather.validation import age_seconds, iso_z
 
 TARGET_SERIES_POINTS = 180
 MAX_EXPORT_ROWS = 50_000
+
+_DEFAULT_CITY_COORDINATES: dict[str, tuple[float, float]] = {
+    "buenos aires": (-34.6037, -58.3816),
+    "madrid": (40.4168, -3.7038),
+    "ciudad de mexico": (19.4326, -99.1332),
+    "bogota": (4.711, -74.0721),
+    "santiago": (-33.4489, -70.6693),
+    "lima": (-12.0464, -77.0428),
+}
+
+
+def _fold_city_key(name: str) -> str:
+    ascii_text = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+    return " ".join(ascii_text.lower().split())
 
 
 def bucket_seconds_for(window_hours: int) -> int:
@@ -117,6 +132,30 @@ def available_cities() -> list[str]:
     )
     tracked = set(TrackedCity.objects.values_list("city", flat=True))
     return sorted(with_data | tracked, key=str.casefold)
+
+
+def city_coordinates(cities: Iterable[str]) -> dict[str, dict[str, float]]:
+    city_list = list(cities)
+    if not city_list:
+        return {}
+
+    stored = {
+        row.city.casefold(): {"lat": round(row.latitude, 4), "lon": round(row.longitude, 4)}
+        for row in TrackedCity.objects.filter(
+            latitude__isnull=False, longitude__isnull=False
+        ).only("city", "latitude", "longitude")
+    }
+
+    resolved: dict[str, dict[str, float]] = {}
+    for city in city_list:
+        coord = stored.get(city.casefold())
+        if coord is None:
+            fallback = _DEFAULT_CITY_COORDINATES.get(_fold_city_key(city))
+            if fallback is not None:
+                coord = {"lat": fallback[0], "lon": fallback[1]}
+        if coord is not None:
+            resolved[city] = coord
+    return resolved
 
 
 def latest_observation_per_city() -> list[dict[str, Any]]:

@@ -236,3 +236,41 @@ def test_touch_tracked_city_merges_case_variants(db):
 
     assert TrackedCity.objects.count() == 1
     assert TrackedCity.objects.get().city == "Madrid"
+
+
+def test_parse_payload_extracts_optional_coordinates():
+    parsed = openweather._parse_payload(
+        {
+            "main": {"temp": 22.5, "humidity": 55},
+            "wind": {"speed": 3.2},
+            "coord": {"lat": -34.6037, "lon": -58.3816},
+        },
+        "Buenos Aires",
+    )
+
+    assert parsed.latitude == pytest.approx(-34.6037)
+    assert parsed.longitude == pytest.approx(-58.3816)
+
+
+def test_fetch_persists_coordinates_without_extending_tracking_lease(db, settings, monkeypatch):
+    settings.OPENWEATHER_API_KEY = "fake-key"
+    obs = openweather.Observation(
+        city="Madrid",
+        temperature=Decimal("21.40"),
+        humidity=55,
+        wind_speed=Decimal("3.10"),
+        observed_at=timezone.now(),
+        latitude=40.4168,
+        longitude=-3.7038,
+    )
+    monkeypatch.setattr(openweather, "fetch_current", lambda city: obs)
+
+    snapshots.touch_tracked_city("Madrid")
+    before = TrackedCity.objects.get(city="Madrid").last_requested_at
+
+    snapshots.refresh_city("Madrid")
+
+    tracked = TrackedCity.objects.get(city="Madrid")
+    assert tracked.last_requested_at == before
+    assert tracked.latitude == pytest.approx(40.4168)
+    assert tracked.longitude == pytest.approx(-3.7038)

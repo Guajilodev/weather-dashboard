@@ -43,6 +43,28 @@ class Observation:
     humidity: int
     wind_speed: Decimal
     observed_at: datetime
+    latitude: float | None = None
+    longitude: float | None = None
+
+
+def _parse_coordinates(payload: dict[str, Any]) -> tuple[float | None, float | None]:
+    coord = payload.get("coord")
+    if not isinstance(coord, dict):
+        return None, None
+    raw_lat = coord.get("lat")
+    raw_lon = coord.get("lon")
+    if isinstance(raw_lat, bool) or isinstance(raw_lon, bool):
+        return None, None
+    try:
+        lat = float(raw_lat)
+        lon = float(raw_lon)
+    except (TypeError, ValueError):
+        return None, None
+    if not (math.isfinite(lat) and math.isfinite(lon)):
+        return None, None
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        return None, None
+    return round(lat, 4), round(lon, 4)
 
 
 @dataclass(frozen=True)
@@ -110,12 +132,16 @@ def _parse_payload(payload: dict[str, Any], city: str) -> Observation:
     parsed_at = datetime.now(tz=dt_timezone.utc)
     temperature, humidity, wind_speed = _parse_metrics(payload)
     observed_at = _parse_dt(payload.get("dt"), parsed_at)
+    latitude, longitude = _parse_coordinates(payload)
+
     return Observation(
         city=city,
         temperature=temperature,
         humidity=humidity,
         wind_speed=wind_speed,
         observed_at=observed_at,
+        latitude=latitude,
+        longitude=longitude,
     )
 
 

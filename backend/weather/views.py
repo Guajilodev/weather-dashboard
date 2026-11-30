@@ -149,14 +149,22 @@ class DashboardDataView(APIView):
                 name.casefold(): values
                 for name, values in queries.city_stats(cities, since=since).items()
             }
+            canonical_names = [
+                snap["city"] if snap else city
+                for city, snap in zip(cities, current)
+            ]
+            coords_by_city = {
+                name.casefold(): coord
+                for name, coord in queries.city_coordinates(canonical_names).items()
+            }
 
-            for city, snap in zip(cities, current):
-                canonical_city = snap["city"] if snap else city
+            for city, snap, canonical_city in zip(cities, current, canonical_names):
                 items.append(
                     {
                         "city": canonical_city,
                         "current": snap,
                         "stats": stats_by_city.get(city.casefold()),
+                        "coordinates": coords_by_city.get(canonical_city.casefold()),
                         "status": "ok" if snap else "no_data",
                     }
                 )
@@ -185,9 +193,11 @@ class DashboardDataView(APIView):
 
 class CitiesView(APIView):
     def get(self, request: Request) -> Response:
+        available = queries.available_cities()
         return Response(
             {
-                "cities": queries.available_cities(),
+                "cities": available,
+                "coordinates": queries.city_coordinates(available),
                 "max_per_request": settings.WEATHER_MAX_CITIES_PER_REQUEST,
             }
         )
