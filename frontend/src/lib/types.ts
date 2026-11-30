@@ -37,11 +37,17 @@ export interface CityStats {
 
 export type CityStatus = "ok" | "no_data";
 
+export interface CityCoordinates {
+  lat: number;
+  lon: number;
+}
+
 export interface DashboardCity {
   city: string;
   status: CityStatus;
   current: Observation | null;
   stats: CityStats | null;
+  coordinates?: CityCoordinates | null;
 }
 
 /** Flat, downsampled series point: one row per (city, bucket). */
@@ -67,6 +73,7 @@ export interface DashboardData {
 
 export interface CitiesResponse {
   cities: string[];
+  coordinates?: Record<string, CityCoordinates>;
   max_per_request: number;
 }
 

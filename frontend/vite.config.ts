@@ -25,6 +25,7 @@ export default defineConfig(({ mode }) => {
           manualChunks: {
             antd: ["antd", "@ant-design/icons"],
             charts: ["recharts"],
+            maps: ["leaflet"],
           },
         },
       },
