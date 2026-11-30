@@ -1,53 +1,46 @@
 import { EnvironmentOutlined } from "@ant-design/icons";
-import { Card, Empty, Segmented, Skeleton, Space, Tag, Typography } from "antd";
+import { Card, Empty, Skeleton, Space, Tag, Typography } from "antd";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { formatNumber } from "../lib/format";
-import {
-  CITY_PALETTE,
-  formatDistanceKm,
-  haversineKm,
-  resolveMapCities,
-} from "../lib/geo";
+import { CITY_PALETTE, formatDistanceKm, haversineKm, resolveMapCities } from "../lib/geo";
 import type { CityCoordinates, DashboardData } from "../lib/types";
 
 const { Text } = Typography;
-
-type MapClickMode = "ask" | "slot0" | "slot1";
 
 interface Props {
   selected: string[];
   data: DashboardData | undefined;
   catalogCoordinates: Record<string, CityCoordinates> | undefined;
   loading: boolean;
-  onSelectSlot: (slotIndex: number, city: string) => void;
-  onAskCity: (city: string) => void;
+  onToggleCity: (city: string) => void;
 }
 
 const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const TILE_ATTRIBUTION = "&copy; OpenStreetMap contributors";
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }
 
 function createPinIcon(city: string, temperature: number | null, color: string): L.DivIcon {
-  const tempLabel = temperature === null ? "—" : `${formatNumber(temperature, 1)}°C`;
+  const tempText = temperature !== null ? `${formatNumber(temperature, 1)}°` : "—";
   return L.divIcon({
     className: "weather-map-pin-wrapper",
     html: `<div class="weather-map-pin" style="--pin-color:${color}">
       <span class="weather-map-pin-dot"></span>
       <span class="weather-map-pin-city">${escapeHtml(city)}</span>
-      <span class="weather-map-pin-temp">${escapeHtml(tempLabel)}</span>
+      <span class="weather-map-pin-temp">${tempText}</span>
     </div>`,
     iconSize: [0, 0],
-    iconAnchor: [0, 14],
+    iconAnchor: [0, 0],
   });
 }
 
@@ -56,17 +49,16 @@ export default function CityMap({
   data,
   catalogCoordinates,
   loading,
-  onSelectSlot,
-  onAskCity,
+  onToggleCity,
 }: Props) {
-  const [clickMode, setClickMode] = useState<MapClickMode>("ask");
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
+  const lastFitSignatureRef = useRef<string>("");
+  const toggleRef = useRef(onToggleCity);
 
-  const callbacksRef = useRef({ onSelectSlot, onAskCity, clickMode });
   useEffect(() => {
-    callbacksRef.current = { onSelectSlot, onAskCity, clickMode };
+    toggleRef.current = onToggleCity;
   });
 
   const { active, other } = useMemo(
@@ -75,7 +67,7 @@ export default function CityMap({
   );
 
   const distanceLabel = useMemo(() => {
-    if (active.length < 2) {
+    if (active.length !== 2) {
       return null;
     }
     return formatDistanceKm(haversineKm(active[0].coordinates, active[1].coordinates));
@@ -84,11 +76,12 @@ export default function CityMap({
   const hasPins = active.length > 0 || other.length > 0;
 
   useEffect(() => {
-    if (!hasPins || !containerRef.current || mapRef.current) {
+    const container = containerRef.current;
+    if (!hasPins || !container || mapRef.current) {
       return;
     }
 
-    const map = L.map(containerRef.current, {
+    const map = L.map(container, {
       center: [12, -20],
       zoom: 2,
       minZoom: 2,
@@ -97,23 +90,28 @@ export default function CityMap({
       scrollWheelZoom: false,
     });
 
-    const tiles = L.tileLayer(TILE_URL, {
+    L.tileLayer(TILE_URL, {
       maxZoom: 19,
       attribution: TILE_ATTRIBUTION,
-    });
-    tiles.on("tileerror", () => {
-      // Keep console clean when offline or tile CDN is unreachable.
-    });
-    tiles.addTo(map);
+    }).addTo(map);
 
     const group = L.layerGroup().addTo(map);
     mapRef.current = map;
     layerRef.current = group;
+    lastFitSignatureRef.current = "";
+
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => map.invalidateSize({ animate: false }))
+        : null;
+    observer?.observe(container);
 
     return () => {
+      observer?.disconnect();
       map.remove();
       mapRef.current = null;
       layerRef.current = null;
+      lastFitSignatureRef.current = "";
     };
   }, [hasPins]);
 
@@ -126,27 +124,13 @@ export default function CityMap({
 
     group.clearLayers();
 
-    const handleCityClick = (city: string) => {
-      const { clickMode: mode, onAskCity: ask, onSelectSlot: pick } = callbacksRef.current;
-      if (mode === "slot0") {
-        pick(0, city);
-      } else if (mode === "slot1") {
-        pick(1, city);
-      } else {
-        ask(city);
-      }
-    };
-
     if (active.length >= 2) {
       L.polyline(
-        [
-          [active[0].coordinates.lat, active[0].coordinates.lon],
-          [active[1].coordinates.lat, active[1].coordinates.lon],
-        ],
+        active.map((item) => [item.coordinates.lat, item.coordinates.lon] as [number, number]),
         {
-          color: "#2f6fed",
+          color: CITY_PALETTE[0],
           weight: 2,
-          opacity: 0.75,
+          opacity: 0.8,
           dashArray: "6 6",
         },
       ).addTo(group);
@@ -155,13 +139,13 @@ export default function CityMap({
     for (const item of other) {
       const marker = L.circleMarker([item.coordinates.lat, item.coordinates.lon], {
         radius: 6,
-        color: "#667085",
+        color: "#94a3b8",
         weight: 2,
-        fillColor: "#ffffff",
-        fillOpacity: 0.95,
+        fillColor: "#1e293b",
+        fillOpacity: 0.9,
       });
       marker.bindTooltip(escapeHtml(item.city), { direction: "top", offset: [0, -6] });
-      marker.on("click", () => handleCityClick(item.city));
+      marker.on("click", () => toggleRef.current(item.city));
       marker.addTo(group);
     }
 
@@ -170,12 +154,23 @@ export default function CityMap({
       const marker = L.marker([item.coordinates.lat, item.coordinates.lon], {
         icon: createPinIcon(item.city, item.temperature, color),
         zIndexOffset: 500 + item.slotIndex,
+        alt: item.city,
+        title: item.city,
       });
-      marker.on("click", () => handleCityClick(item.city));
+      marker.on("click", () => toggleRef.current(item.city));
       marker.addTo(group);
     }
 
     const fitTargets = active.length > 0 ? active : other;
+    const fitSignature = fitTargets
+      .map((item) => `${item.city}:${item.coordinates.lat},${item.coordinates.lon}`)
+      .join("|");
+
+    if (fitSignature === lastFitSignatureRef.current) {
+      return;
+    }
+    lastFitSignatureRef.current = fitSignature;
+
     if (fitTargets.length === 1) {
       map.setView([fitTargets[0].coordinates.lat, fitTargets[0].coordinates.lon], 5, {
         animate: false,
@@ -188,58 +183,35 @@ export default function CityMap({
     }
   }, [active, other]);
 
-  const hintText =
-    clickMode === "ask"
-      ? "Haz clic en una ciudad del mapa para consultar al asistente."
-      : clickMode === "slot0"
-        ? "Haz clic en una ciudad del mapa para asignarla a Ciudad 1."
-        : "Haz clic en una ciudad del mapa para asignarla a Ciudad 2.";
-
   return (
     <Card
       size="small"
       className="city-map-card"
+      data-testid="city-map"
       title={
         <Space size={8} wrap>
-          <EnvironmentOutlined style={{ color: "#2f6fed" }} />
-          <Text strong>Mapa de ciudades</Text>
+          <EnvironmentOutlined />
+          <Text strong>Mapa</Text>
           {distanceLabel && <Tag color="blue">{distanceLabel}</Tag>}
         </Space>
       }
     >
-      {loading && !hasPins && <Skeleton active paragraph={{ rows: 5 }} />}
+      {loading && !hasPins && <Skeleton active paragraph={{ rows: 6 }} />}
 
       {!loading && !hasPins && (
         <Empty
           image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description="Sin coordenadas disponibles para las ciudades seleccionadas"
+          description="Todavía no hay coordenadas disponibles para las ciudades."
         />
       )}
 
       {hasPins && (
-        <>
-          <div className="city-map-toolbar">
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              {hintText}
-            </Text>
-            <Segmented<MapClickMode>
-              size="small"
-              value={clickMode}
-              onChange={(value) => setClickMode(value)}
-              options={[
-                { label: "Consultar IA", value: "ask" },
-                { label: "Elegir 1", value: "slot0" },
-                { label: "Elegir 2", value: "slot1" },
-              ]}
-            />
-          </div>
-          <div
-            ref={containerRef}
-            className="city-map-canvas"
-            data-testid="city-map"
-            aria-label="Mapa interactivo de ciudades seleccionadas"
-          />
-        </>
+        <div
+          ref={containerRef}
+          className="city-map-canvas"
+          role="region"
+          aria-label="Mapa climático de ciudades"
+        />
       )}
     </Card>
   );

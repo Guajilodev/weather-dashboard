@@ -120,7 +120,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       credentials: "same-origin",
     });
   } catch {
-    throw new ApiError(0, "No se pudo contactar al servidor. Revisá tu conexión.", null);
+    throw new ApiError(0, "No se pudo contactar al servidor. Revisa tu conexión.", null);
   }
 
   if (response.status === 204) {

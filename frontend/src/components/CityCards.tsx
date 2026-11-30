@@ -16,7 +16,6 @@ const { Text } = Typography;
 
 interface Props {
   cities: string[];
-  /** How many cards the layout reserves, so loading is visible before the pickers fill in. */
   slots: number;
   data: DashboardData | undefined;
   loading: boolean;
@@ -48,13 +47,6 @@ function EmptyCard({ city, onRetry }: { city: string; onRetry: () => void }) {
   );
 }
 
-/**
- * One comparison card per city (S7: "cards con temperatura, humedad y viento").
- *
- * A missing snapshot renders an empty state, never zeros: 0 °C is a measurement,
- * "no data" is not, and the difference is exactly what S4's fallback story hinges
- * on.
- */
 export default function CityCards({
   cities,
   slots,
@@ -64,8 +56,6 @@ export default function CityCards({
   onAskCity,
   stacked = false,
 }: Props) {
-  // Nothing to compare: /api/cities/ came back empty, so a per-city card would be
-  // invented content.
   if (!loading && cities.length === 0) {
     return (
       <Row gutter={[16, 16]}>
@@ -96,19 +86,21 @@ export default function CityCards({
     cities.length > 0
       ? cities
       : Array.from({ length: Math.max(1, slots) }, (_, index) => `Ciudad ${index + 1}`);
-  const span = stacked ? 24 : targets.length > 1 ? 12 : 24;
+  const mdSpan = targets.length > 1 ? 12 : 24;
+  const xlSpan = stacked ? 24 : mdSpan;
   const providerConfigured = data?.provider_configured ?? false;
   const windowHours = data?.window_hours;
 
   return (
     <Row gutter={[16, 16]}>
       {targets.map((city, index) => {
+        const lower = city.toLowerCase();
         const item: DashboardCity | undefined = data?.cities.find(
-          (candidate) => candidate.city === city,
+          (candidate) => candidate.city.toLowerCase() === lower,
         );
         const accentColor = CITY_PALETTE[index % CITY_PALETTE.length];
         return (
-          <Col xs={24} md={span} key={city}>
+          <Col xs={24} md={mdSpan} xl={xlSpan} key={city}>
             {loading && (
               <Card title={city} size="small">
                 <Skeleton active paragraph={{ rows: 3 }} />
@@ -141,7 +133,7 @@ export default function CityCards({
                       value={item.current.temperature}
                       formatter={(value) => formatNumber(Number(value), 1)}
                       suffix="°C"
-                      prefix={<FireOutlined style={{ color: "#d46b08" }} />}
+                      prefix={<FireOutlined style={{ color: "#f59e0b" }} />}
                     />
                   </Col>
                   <Col xs={12} sm={8}>
@@ -150,7 +142,7 @@ export default function CityCards({
                       value={item.current.humidity}
                       formatter={(value) => formatNumber(Number(value), 0)}
                       suffix="%"
-                      prefix={<CloudOutlined style={{ color: "#2f6fed" }} />}
+                      prefix={<CloudOutlined style={{ color: "#4c8dff" }} />}
                     />
                   </Col>
                   <Col xs={12} sm={8}>
@@ -159,7 +151,7 @@ export default function CityCards({
                       value={item.current.wind_speed}
                       formatter={(value) => formatNumber(Number(value), 1)}
                       suffix="m/s"
-                      prefix={<DashboardOutlined style={{ color: "#13a8a8" }} />}
+                      prefix={<DashboardOutlined style={{ color: "#2dd4bf" }} />}
                     />
                   </Col>
                 </Row>

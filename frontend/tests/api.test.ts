@@ -149,6 +149,6 @@ describe("api surface", () => {
     );
 
     expect(error?.status).toBe(0);
-    expect(errorMessage(error)).toMatch(/Revisá tu conexión/);
+    expect(errorMessage(error)).toMatch(/Revisa tu conexión/);
   });
 });

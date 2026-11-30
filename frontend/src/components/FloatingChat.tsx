@@ -12,7 +12,7 @@ import ChatPanel, { type PendingChatPrompt } from "./ChatPanel";
 
 const { Text } = Typography;
 
-interface FloatingChatProps {
+export interface FloatingChatProps {
   open: boolean;
   onToggle: () => void;
   onClose: () => void;
@@ -20,6 +20,24 @@ interface FloatingChatProps {
   pendingPrompt: PendingChatPrompt | null;
   onPendingPromptHandled: () => void;
   defaultExpanded?: boolean;
+}
+
+function isMacPlatform(): boolean {
+  if (typeof navigator === "undefined") {
+    return false;
+  }
+  return /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+}
+
+function hasOpenOverlay(): boolean {
+  if (typeof document === "undefined") {
+    return false;
+  }
+  return Boolean(
+    document.querySelector(
+      ".ant-popover:not(.ant-popover-hidden), .ant-select-dropdown:not(.ant-select-dropdown-hidden)",
+    ),
+  );
 }
 
 export default function FloatingChat({
@@ -32,13 +50,20 @@ export default function FloatingChat({
   defaultExpanded = false,
 }: FloatingChatProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
+  const [hasOpened, setHasOpened] = useState(open);
+
+  useEffect(() => {
+    if (open) {
+      setHasOpened(true);
+    }
+  }, [open]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         onToggle();
-      } else if (event.key === "Escape" && open) {
+      } else if (event.key === "Escape" && open && !event.defaultPrevented && !hasOpenOverlay()) {
         onClose();
       }
     };
@@ -50,6 +75,8 @@ export default function FloatingChat({
     selectedCities.length > 0
       ? selectedCities.join(" · ")
       : "Tools tipadas · LiteLLM";
+
+  const shortcutLabel = isMacPlatform() ? "⌘K" : "Ctrl+K";
 
   const windowClass = [
     "floating-chat-window",
@@ -86,6 +113,7 @@ export default function FloatingChat({
             <Button
               size="small"
               type="text"
+              className="floating-chat-expand-btn"
               icon={expanded ? <CompressOutlined /> : <ExpandOutlined />}
               onClick={() => setExpanded((current) => !current)}
             >
@@ -102,12 +130,15 @@ export default function FloatingChat({
         </div>
 
         <div className="floating-chat-body">
-          <ChatPanel
-            embedded
-            selectedCities={selectedCities}
-            pendingPrompt={pendingPrompt}
-            onPendingPromptHandled={onPendingPromptHandled}
-          />
+          {hasOpened && (
+            <ChatPanel
+              embedded
+              compact={!expanded}
+              selectedCities={selectedCities}
+              pendingPrompt={pendingPrompt}
+              onPendingPromptHandled={onPendingPromptHandled}
+            />
+          )}
         </div>
       </section>
 
@@ -123,7 +154,7 @@ export default function FloatingChat({
         onClick={onToggle}
       >
         <span>{open ? "Ocultar chat" : "Asistente del clima"}</span>
-        <span className="floating-chat-kbd">⌘K</span>
+        <span className="floating-chat-kbd">{shortcutLabel}</span>
       </Button>
     </>
   );

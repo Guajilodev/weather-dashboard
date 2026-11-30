@@ -235,15 +235,23 @@ export function useChat(
 
       try {
         const activeCities = selectedCitiesRef.current?.filter(Boolean);
-        const browserTimezone =
-          typeof Intl !== "undefined"
-            ? Intl.DateTimeFormat().resolvedOptions().timeZone
-            : undefined;
+        let browserTimezone: string | undefined;
+        try {
+          const resolved =
+            typeof Intl !== "undefined"
+              ? Intl.DateTimeFormat().resolvedOptions().timeZone
+              : undefined;
+          if (resolved && (resolved.includes("/") || resolved === "UTC") && resolved !== "Etc/Unknown") {
+            browserTimezone = resolved;
+          }
+        } catch {
+          browserTimezone = undefined;
+        }
         const data = await mutateAsync({
           conversation_id: targetId ?? undefined,
           content,
           selected_cities: activeCities && activeCities.length > 0 ? activeCities : undefined,
-          timezone: browserTimezone || undefined,
+          timezone: browserTimezone,
         });
 
         const previous = queryClient.getQueryData<ConversationDetail>(key);

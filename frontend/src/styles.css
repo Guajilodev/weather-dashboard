@@ -1,5 +1,55 @@
 :root {
   color-scheme: light;
+  --page-bg: #f1f5f9;
+  --page-glow: radial-gradient(900px 420px at 15% -10%, rgba(47, 111, 237, 0.1), transparent 65%);
+  --header-bg: rgba(255, 255, 255, 0.84);
+  --header-border: rgba(15, 23, 42, 0.08);
+  --surface-card: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-subtle: #f8fafc;
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --text-primary: #0f172a;
+  --text-secondary: #64748b;
+  --accent: #2f6fed;
+  --accent-soft: #eaf1ff;
+  --accent-border: #bfd4ff;
+  --map-bg: #e8eef7;
+  --map-tile-filter: saturate(0.76) brightness(1.02) contrast(0.96);
+  --pin-bg: rgba(255, 255, 255, 0.96);
+  --pin-text: #0f172a;
+  --pin-shadow: 0 6px 16px rgba(15, 23, 42, 0.18);
+  --chat-shadow: 0 22px 54px rgba(15, 23, 42, 0.22);
+  --fab-shadow: 0 10px 28px rgba(47, 111, 237, 0.35);
+  --chart-grid: #e2e8f0;
+  --chart-axis: #cbd5e1;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page-bg: #080d1a;
+  --page-glow: radial-gradient(960px 460px at 18% -12%, rgba(76, 141, 255, 0.16), transparent 65%);
+  --header-bg: rgba(11, 17, 32, 0.8);
+  --header-border: rgba(148, 163, 184, 0.14);
+  --surface-card: #111827;
+  --surface-elevated: #162033;
+  --surface-subtle: #0f172a;
+  --border-subtle: #1f2b40;
+  --border-strong: #2d3e5a;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --accent: #4c8dff;
+  --accent-soft: rgba(76, 141, 255, 0.15);
+  --accent-border: rgba(76, 141, 255, 0.38);
+  --map-bg: #0c1424;
+  --map-tile-filter: invert(100%) hue-rotate(180deg) brightness(0.9) contrast(0.92) saturate(0.8);
+  --pin-bg: rgba(15, 23, 42, 0.94);
+  --pin-text: #f8fafc;
+  --pin-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+  --chat-shadow: 0 24px 64px rgba(0, 0, 0, 0.58);
+  --fab-shadow: 0 12px 32px rgba(76, 141, 255, 0.38);
+  --chart-grid: #1f2b40;
+  --chart-axis: #334155;
 }
 
 * {
@@ -14,65 +64,192 @@ body,
 }
 
 body {
-  background: #f4f6fb;
+  background-color: var(--page-bg);
+  background-image: var(--page-glow);
+  background-attachment: fixed;
+  color: var(--text-primary);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
     Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Charts get a fixed aspect box so Recharts can measure itself on first paint. */
-.chart-box {
-  width: 100%;
-  height: 320px;
+.app-shell {
+  min-height: 100vh;
+  background: transparent !important;
 }
 
-/* Header is dark by AntD's Layout; the title pair sits on the baseline.
- *
- * `height: auto` is load-bearing: antd's .ant-layout-header sets a fixed 64px,
- * but this header stacks a title and a subtitle that need 77px. With the fixed
- * height the flex column overflows its own box, and because the overflow is
- * visible the title escapes *upward* -- 13px above y=0 -- where the viewport
- * clips it. Measured, not guessed: title.top was -13 while the header stayed at
- * 64px. */
 .app-header {
+  height: auto !important;
+  line-height: normal !important;
+  padding: 10px 24px !important;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--header-bg) !important;
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border-bottom: 1px solid var(--header-border);
+}
+
+.app-nav-inner {
+  width: 100%;
+  max-width: 1392px;
+  margin-inline: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  height: auto;
-  min-height: 64px;
-  padding: 10px 24px;
-  position: sticky;
-  top: 0;
-  z-index: 10;
 }
 
-/* The live-feed chip lives on the dark header, where AntD's default dark badge
- * text is effectively invisible. Scoped to the header so a badge on a light card
- * keeps its default colour. */
-.app-header .ant-badge-status-text {
-  color: rgba(255, 255, 255, 0.92) !important;
+.app-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.app-brand-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #3b82f6 0%, #06b6d4 100%);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  flex-shrink: 0;
+  box-shadow: 0 4px 14px rgba(59, 130, 246, 0.34);
+}
+
+.app-brand-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
 }
 
 .app-title {
-  color: #fff !important;
+  color: var(--text-primary) !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
   margin: 0 !important;
-  line-height: 1.3 !important;
+  line-height: 1.2 !important;
+  letter-spacing: -0.02em;
 }
 
 .app-subtitle {
-  color: rgba(255, 255, 255, 0.72) !important;
+  color: var(--text-secondary) !important;
+  font-size: 11.5px;
+  line-height: 1.25;
+}
+
+.app-nav-cities {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.app-nav-city-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
   font-size: 12px;
+  color: var(--text-primary);
+}
+
+.app-nav-city-name {
+  font-weight: 600;
+}
+
+.app-nav-city-temp {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+@media (min-width: 900px) {
+  .app-nav-cities {
+    display: inline-flex;
+  }
+}
+
+.app-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  line-height: 1.2;
+}
+
+.app-header .ant-badge-status-text {
+  color: var(--text-primary) !important;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.theme-toggle-btn {
+  width: 32px !important;
+  height: 32px !important;
+  border-radius: 9px !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border-subtle) !important;
+  background: var(--surface-subtle) !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+}
+
+.theme-toggle-btn:hover {
+  border-color: var(--border-strong) !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
 }
 
 .app-content {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
   padding: 20px 24px 8px;
 }
 
 .app-footer {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
   padding: 12px 24px 80px;
   text-align: left;
   background: transparent;
+}
+
+.ant-card {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.city-kpi-card {
+  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.city-kpi-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.city-kpi-card .ant-statistic-content {
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-box {
+  width: 100%;
+  height: 320px;
 }
 
 .city-color-dot {
@@ -80,6 +257,34 @@ body {
   width: 9px;
   height: 9px;
   border-radius: 999px;
+}
+
+.city-selector-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-end: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.city-option-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.city-option-name {
+  font-weight: 500;
+}
+
+.city-option-meta {
+  font-size: 11.5px;
+  color: var(--text-secondary);
 }
 
 .city-card-meta {
@@ -95,30 +300,39 @@ body {
   height: 100%;
 }
 
-.city-map-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-/* Isolate Leaflet's internal 400-700 pane z-indices so they never overlap header or floating chat. */
 .city-map-canvas {
   width: 100%;
   height: 380px;
   border-radius: 10px;
   overflow: hidden;
-  border: 1px solid #e6e8f0;
-  background: #edf2f9;
+  border: 1px solid var(--border-subtle);
+  background: var(--map-bg);
   isolation: isolate;
   position: relative;
   z-index: 0;
 }
 
 .city-map-canvas .leaflet-tile-pane {
-  filter: saturate(0.72) brightness(1.03) contrast(0.96);
+  filter: var(--map-tile-filter);
+}
+
+:root[data-theme="dark"] .city-map-canvas .leaflet-control-zoom a {
+  background: #111827;
+  color: #e2e8f0;
+  border-color: #24324a;
+}
+
+:root[data-theme="dark"] .city-map-canvas .leaflet-control-zoom a:hover {
+  background: #1e293b;
+}
+
+:root[data-theme="dark"] .city-map-canvas .leaflet-control-attribution {
+  background: rgba(11, 17, 32, 0.78);
+  color: #94a3b8;
+}
+
+:root[data-theme="dark"] .city-map-canvas .leaflet-control-attribution a {
+  color: #93c5fd;
 }
 
 @media (min-width: 1200px) {
@@ -136,24 +350,25 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 9px;
+  padding: 4px 10px;
   border-radius: 999px;
-  background: #ffffff;
-  border: 1.5px solid var(--pin-color, #2f6fed);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
+  background: var(--pin-bg);
+  border: 1.5px solid var(--pin-color, var(--accent));
+  box-shadow: var(--pin-shadow);
   white-space: nowrap;
   font-size: 12px;
   line-height: 1.2;
-  color: #141c2c;
+  color: var(--pin-text);
   transform: translate(-50%, -100%);
   cursor: pointer;
+  backdrop-filter: blur(6px);
 }
 
 .weather-map-pin-dot {
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  background: var(--pin-color, #2f6fed);
+  background: var(--pin-color, var(--accent));
   flex-shrink: 0;
 }
 
@@ -163,16 +378,16 @@ body {
 
 .weather-map-pin-temp {
   font-weight: 700;
-  color: var(--pin-color, #2f6fed);
+  font-variant-numeric: tabular-nums;
+  color: var(--pin-color, var(--accent));
 }
 
-/* Non-blocking floating AI chat launcher and window */
 .floating-chat-fab {
   position: fixed;
   right: 20px;
   bottom: 20px;
   z-index: 1000;
-  box-shadow: 0 10px 28px rgba(47, 111, 237, 0.35);
+  box-shadow: var(--fab-shadow);
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -194,10 +409,10 @@ body {
   width: 430px;
   max-width: calc(100vw - 24px);
   height: min(600px, calc(100vh - 104px));
-  background: #ffffff;
-  border: 1px solid #dbe2f0;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
   border-radius: 14px;
-  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22);
+  box-shadow: var(--chat-shadow);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -218,8 +433,8 @@ body {
   justify-content: space-between;
   gap: 8px;
   padding: 10px 12px;
-  background: #f8faff;
-  border-bottom: 1px solid #e6e8f0;
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
 }
 
@@ -227,8 +442,8 @@ body {
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background: #e8f0ff;
-  color: #2f6fed;
+  background: var(--accent-soft);
+  color: var(--accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -284,12 +499,10 @@ body {
   }
 }
 
-/* Dependency chips wrap instead of overflowing on narrow screens. */
 .dep-strip {
   row-gap: 8px;
 }
 
-/* Chat (S13): sidebar and history side by side, stacked below 768px. */
 .chat-layout {
   display: flex;
   gap: 14px;
@@ -309,7 +522,6 @@ body {
   gap: 10px;
 }
 
-/* The history scrolls inside the card so the composer stays reachable. */
 .chat-scroll {
   display: flex;
   flex-direction: column;
@@ -323,32 +535,31 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 260px;
+  max-height: 220px;
   overflow-y: auto;
 }
 
-/* The row is a container: a select button plus its own delete, never nested buttons. */
 .chat-item {
   display: flex;
   align-items: flex-start;
   gap: 4px;
   width: 100%;
   padding: 4px 4px 4px 8px;
-  border: 1px solid #e6e8f0;
+  border: 1px solid var(--border-subtle);
   border-radius: 8px;
-  background: #fff;
+  background: var(--surface-card);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .chat-item:hover {
-  border-color: #2f6fed;
+  border-color: var(--accent);
 }
 
 .chat-item-active {
-  border-color: #2f6fed;
-  background: #f2f6ff;
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
-/* Rows are buttons: keyboard focus and the active state come for free. */
 .chat-item-select {
   display: flex;
   flex-direction: column;
@@ -370,7 +581,6 @@ body {
   display: block;
 }
 
-/* The full timestamp only matters on wide screens; the age carries the signal. */
 .chat-item-time {
   display: none;
 }
@@ -392,15 +602,15 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px 10px;
-  border: 1px solid #e6e8f0;
+  padding: 8px 11px;
+  border: 1px solid var(--border-subtle);
   border-radius: 10px;
-  background: #fff;
+  background: var(--surface-elevated);
 }
 
 .chat-bubble-user {
-  background: #eef4ff;
-  border-color: #d6e3ff;
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
 }
 
 .chat-bubble-head {
@@ -410,7 +620,6 @@ body {
   gap: 6px;
 }
 
-/* Model output as text: pre-wrap keeps the author's line breaks, never HTML (S6). */
 .chat-content {
   font-size: 13px;
   white-space: pre-wrap;
@@ -430,7 +639,6 @@ body {
   gap: 2px;
 }
 
-/* Counter and send button share a line that wraps instead of clipping at 360px. */
 .chat-composer-actions {
   display: flex;
   align-items: center;
@@ -459,7 +667,6 @@ body {
     max-height: 340px;
   }
 
-  /* Long words and model output must break, not widen the page at 360px. */
   .chat-bubble {
     max-width: 96%;
   }
@@ -467,7 +674,11 @@ body {
 
 @media (max-width: 575px) {
   .app-header {
-    padding-inline: 12px;
+    padding-inline: 12px !important;
+  }
+
+  .app-subtitle {
+    display: none;
   }
 
   .app-content {
@@ -487,13 +698,21 @@ body {
     display: none;
   }
 
-  .floating-chat-window,
-  .floating-chat-window-expanded {
+  .floating-chat-window {
     left: 12px;
     right: 12px;
     bottom: 64px;
     width: auto;
     max-width: none;
-    height: min(72vh, 520px);
+    height: min(65vh, 460px);
+  }
+
+  .floating-chat-window-expanded {
+    left: 8px;
+    right: 8px;
+    bottom: 64px;
+    width: auto;
+    max-width: none;
+    height: calc(100vh - 80px);
   }
 }

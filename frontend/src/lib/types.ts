@@ -77,6 +77,17 @@ export interface CitiesResponse {
   max_per_request: number;
 }
 
+export interface CitySearchResult {
+  name: string;
+  state: string;
+  country: string;
+  label: string;
+}
+
+export interface CitySearchResponse {
+  results: CitySearchResult[];
+}
+
 export interface WeatherRecord {
   id: number;
   city: string;

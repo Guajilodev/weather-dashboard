@@ -1,87 +1,138 @@
-import { LinkOutlined } from "@ant-design/icons";
-import { App, Button, Select, Space, Tooltip, Typography } from "antd";
+import { PlusOutlined } from "@ant-design/icons";
+import { Select, Spin, Tag } from "antd";
+import type { SelectProps } from "antd";
+import { useMemo, useState } from "react";
 
+import { useCitySearch } from "../hooks/useCitySearch";
 import { foldAccents } from "../lib/format";
-
-const { Text } = Typography;
+import { CITY_PALETTE } from "../lib/geo";
 
 interface Props {
-  /** Cities the backend knows about. */
   cities: string[];
   selected: string[];
-  slots: number;
   maxPerRequest: number;
   loading: boolean;
-  onChange: (index: number, city: string | null) => void;
+  onChange: (cities: string[]) => void;
 }
 
-const SLOT_LABELS = ["Ciudad 1", "Ciudad 2"];
+interface CityOption {
+  value: string;
+  label: string;
+  subtitle?: string;
+}
 
-/**
- * The two city pickers (S1/S7). Searched, accent-tolerant, and mutually exclusive:
- * an option picked in one select is disabled in the other, so a comparison can
- * never collapse into a city compared with itself.
- */
 export default function CitySelectors({
   cities,
   selected,
-  slots,
   maxPerRequest,
   loading,
   onChange,
 }: Props) {
-  const { message } = App.useApp();
+  const [searchText, setSearchText] = useState("");
+  const searchQuery = useCitySearch(searchText);
+  const query = searchText.trim();
+  const isSearching = query.length >= 2;
 
-  const copyLink = () => {
-    const url = window.location.href;
-    navigator.clipboard
-      .writeText(url)
-      .then(() => message.success("Enlace de la comparación copiado"))
-      .catch(() => message.error("No se pudo copiar; copiá la barra de direcciones"));
+  const options = useMemo<CityOption[]>(() => {
+    const seen = new Set<string>();
+    const list: CityOption[] = [];
+
+    const addOption = (name: string, subtitle?: string) => {
+      const key = name.toLowerCase();
+      if (seen.has(key)) {
+        return;
+      }
+      seen.add(key);
+      list.push({ value: name, label: name, subtitle });
+    };
+
+    const foldedQuery = foldAccents(query);
+    for (const city of cities) {
+      if (!isSearching || foldAccents(city).includes(foldedQuery)) {
+        addOption(city);
+      }
+    }
+
+    if (isSearching && searchQuery.data?.results) {
+      for (const item of searchQuery.data.results) {
+        const meta = [item.state, item.country].filter(Boolean).join(", ");
+        addOption(item.name, meta || undefined);
+      }
+    }
+
+    return list;
+  }, [cities, isSearching, query, searchQuery.data?.results]);
+
+  const tagRender: NonNullable<SelectProps["tagRender"]> = ({
+    label,
+    value,
+    closable,
+    onClose,
+  }) => {
+    const index = selected.findIndex(
+      (item) => item.toLowerCase() === String(value).toLowerCase(),
+    );
+    const color = CITY_PALETTE[(index >= 0 ? index : 0) % CITY_PALETTE.length];
+
+    return (
+      <Tag
+        className="city-selector-tag"
+        closable={closable}
+        onClose={onClose}
+        onMouseDown={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+        style={{ borderColor: color }}
+      >
+        <span
+          className="city-color-dot"
+          style={{ backgroundColor: color }}
+          aria-hidden="true"
+        />
+        <span>{label}</span>
+      </Tag>
+    );
   };
 
-  const options = cities.map((city) => ({ label: city, value: city }));
-
   return (
-    <Space direction="vertical" size={10} style={{ width: "100%" }}>
-      <Space size={12} align="end" wrap>
-        {Array.from({ length: slots }, (_, index) => (
-          <Space direction="vertical" size={2} key={SLOT_LABELS[index] ?? `slot-${index}`}>
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              {SLOT_LABELS[index] ?? `Ciudad ${index + 1}`}
-            </Text>
-            <Select
-              style={{ minWidth: 210 }}
-              placeholder="Elegí una ciudad"
-              loading={loading}
-              showSearch
-              allowClear
-              value={selected[index] ?? undefined}
-              options={options.map((option) => ({
-                ...option,
-                disabled: option.value !== selected[index] && selected.includes(option.value),
-              }))}
-              // The default filter is a plain substring match, which fails when
-              // somebody types "bogota" for "Bogotá".
-              filterOption={(search, option) =>
-                foldAccents(String(option?.value ?? "")).includes(foldAccents(search))
-              }
-              onChange={(value: string | undefined) => onChange(index, value ?? null)}
-            />
-          </Space>
-        ))}
-        <Tooltip title="Copiar el enlace con las ciudades seleccionadas">
-          <Button icon={<LinkOutlined />} onClick={copyLink}>
-            Copiar enlace
-          </Button>
-        </Tooltip>
-      </Space>
-      <Text type="secondary" style={{ fontSize: 12 }}>
-        {maxPerRequest > slots
-          ? `La API acepta hasta ${maxPerRequest} ciudades por request; el dashboard compara de a dos.`
-          : `La API limita cada request a ${maxPerRequest} ciudades.`}{" "}
-        La selección queda en la URL, así que recargar conserva la comparación.
-      </Text>
-    </Space>
+    <Select<string[], CityOption>
+      mode="multiple"
+      showSearch
+      className="city-selector-input"
+      style={{ width: "100%" }}
+      placeholder={`Elige o busca hasta ${maxPerRequest} ciudades (ej. Medellín, Tokio)…`}
+      loading={loading || (isSearching && searchQuery.isFetching)}
+      maxCount={maxPerRequest}
+      value={selected}
+      searchValue={searchText}
+      onSearch={setSearchText}
+      onBlur={() => setSearchText("")}
+      options={options}
+      filterOption={false}
+      tagRender={tagRender}
+      optionRender={(option) => (
+        <div className="city-option-row">
+          <span className="city-option-name">{option.data.label}</span>
+          {option.data.subtitle && (
+            <span className="city-option-meta">{option.data.subtitle}</span>
+          )}
+        </div>
+      )}
+      suffixIcon={<PlusOutlined />}
+      notFoundContent={
+        isSearching && searchQuery.isFetching ? (
+          <Spin size="small" />
+        ) : isSearching ? (
+          "No se encontraron ciudades"
+        ) : (
+          "Escribe al menos 2 letras para buscar"
+        )
+      }
+      onChange={(values) => {
+        setSearchText("");
+        onChange(values);
+      }}
+    />
   );
 }

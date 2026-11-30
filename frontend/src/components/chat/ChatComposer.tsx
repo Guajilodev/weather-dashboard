@@ -46,7 +46,7 @@ export default function ChatComposer({ value, onChange, onSubmit, running }: Pro
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="Preguntá por el clima guardado: ciudades, promedios, últimos registros…"
+        placeholder="Pregunta por el clima, pronósticos o comparaciones…"
         autoSize={{ minRows: 2, maxRows: 6 }}
         disabled={running}
       />
@@ -54,7 +54,7 @@ export default function ChatComposer({ value, onChange, onSubmit, running }: Pro
       <div className="chat-composer-actions">
         <Text type={over > 0 ? "danger" : "secondary"} style={{ fontSize: 11 }}>
           {over > 0
-            ? `Te pasás por ${over} ${over === 1 ? "carácter" : "caracteres"} (máximo ${CHAT_MAX_MESSAGE_CHARS})`
+            ? `Excedes el límite por ${over} ${over === 1 ? "carácter" : "caracteres"} (máximo ${CHAT_MAX_MESSAGE_CHARS})`
             : `${remainingChars(value)} caracteres restantes de ${CHAT_MAX_MESSAGE_CHARS}`}
         </Text>
         <Space size={8}>

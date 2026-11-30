@@ -63,7 +63,7 @@ export const RUN_STATUS_COPY: Record<ChatRunStatus, RunStatusCopy> = {
     color: "orange",
     tone: "failed",
     label: "Límite de iteraciones",
-    hint: "El loop del agente agotó sus turnos sin llegar a una respuesta. Reintentá con una consulta más concreta.",
+    hint: "El loop del agente agotó sus turnos sin llegar a una respuesta. Reintenta con una consulta más concreta.",
   },
   not_configured: {
     color: "orange",
@@ -78,7 +78,7 @@ const UNKNOWN: RunStatusCopy = {
   color: "orange",
   tone: "failed",
   label: "Estado desconocido",
-  hint: "El backend informó un estado de run que esta interfaz no conoce. Revisá el registro de runs en la base de datos.",
+  hint: "El backend informó un estado de run que esta interfaz no conoce. Revisa el registro de runs en la base de datos.",
 };
 
 /** The statuses where the assistant declined on purpose rather than failing. */
@@ -89,7 +89,7 @@ const OK_WITHOUT_TOOLS: RunStatusCopy = {
   color: "default",
   tone: "ok",
   label: "Respondió sin consultar datos",
-  hint: "El run terminó sin llamar ninguna tool, así que la respuesta no está apoyada en filas de la base. Sirve para preguntas generales; para cifras del histórico pedí una ciudad.",
+  hint: "El run terminó sin llamar ninguna tool, así que la respuesta no está apoyada en filas de la base. Sirve para preguntas generales; para cifras del histórico pide una ciudad.",
 };
 
 export function runStatusCopy(

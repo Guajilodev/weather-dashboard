@@ -229,7 +229,7 @@ describe("composer", () => {
           running: false,
         }),
       ),
-    ).toContain("Te pasás por 5 caracteres");
+    ).toContain("Excedes el límite por 5 caracteres");
   });
 
   it("disables input and send while a run is in flight", () => {
@@ -288,10 +288,10 @@ describe("conversation list", () => {
 
   it("reports a failed list instead of showing nothing", () => {
     const body = text(
-      h(ConversationList, { ...base, conversations: [], error: "No se pudo contactar al servidor. Revisá tu conexión." }),
+      h(ConversationList, { ...base, conversations: [], error: "No se pudo contactar al servidor. Revisa tu conexión." }),
     );
     expect(body).toContain("No se pudo cargar el historial de chats");
-    expect(body).toContain("Revisá tu conexión");
+    expect(body).toContain("Revisa tu conexión");
   });
 });
 
@@ -308,7 +308,7 @@ describe("panel", () => {
     expect(body).toContain("Nuevo chat");
     expect(body).toContain("Conversaciones · 3");
     expect(body).toContain("¿Cuál fue la temperatura promedio en Madrid en las últimas 24 horas?");
-    expect(body).toContain("Mostrame los últimos 5 registros de Lima");
+    expect(body).toContain("Muéstrame los últimos 5 registros de Lima");
     expect(body).toContain("¿Cómo estuvo el clima en Atlantis?");
     expect(body).toContain("abstenerse en lugar de inventar");
     expect(body).toContain("2000 caracteres restantes");

@@ -5,7 +5,7 @@ async function openFloatingChat(page: Page) {
   if (await launcher.isVisible()) {
     await launcher.click();
   }
-  const composer = page.getByPlaceholder(/Preguntá por el clima guardado/i);
+  const composer = page.getByPlaceholder(/Pregunta por el clima/i);
   await expect(composer).toBeVisible();
   return composer;
 }
@@ -66,14 +66,14 @@ test("persists the conversation across a reload", async ({ page }) => {
   await page.goto("/");
   const composer = await openFloatingChat(page);
 
-  await composer.fill("Mostrame los últimos 5 registros de Lima");
+  await composer.fill("Muéstrame los últimos 5 registros de Lima");
   await page.getByRole("button", { name: /Enviar/ }).click();
-  await expect(page.getByText(/Mostrame los últimos 5 registros de Lima/).last()).toBeVisible();
+  await expect(page.getByText(/Muéstrame los últimos 5 registros de Lima/).last()).toBeVisible();
 
   await page.reload();
   await openFloatingChat(page);
 
-  await expect(page.getByText(/Mostrame los últimos 5 registros de Lima/).first()).toBeVisible();
+  await expect(page.getByText(/Muéstrame los últimos 5 registros de Lima/).first()).toBeVisible();
 });
 
 test("floating chat stays non-blocking so the dashboard remains interactive", async ({ page }) => {
@@ -83,7 +83,6 @@ test("floating chat stays non-blocking so the dashboard remains interactive", as
   await expect(page.locator(".ant-modal-mask, .ant-drawer-mask")).toHaveCount(0);
   await expect(page.getByTestId("city-map")).toBeVisible();
 
-  // Dashboard controls outside the floating window remain directly clickable.
-  await page.getByRole("button", { name: /Copiar enlace/i }).click();
+  await page.getByText("Humedad").first().click();
   await expect(page.locator("#floating-chat-window")).toBeVisible();
 });

@@ -13,6 +13,7 @@ import { Button, Card, Empty, Segmented, Skeleton, Space, Tooltip as AntTooltip,
 import { InfoCircleOutlined, MessageOutlined } from "@ant-design/icons";
 
 import { formatClock, formatDateTime, formatMetric, METRIC_LABELS, METRIC_UNITS } from "../lib/format";
+import { CITY_PALETTE } from "../lib/geo";
 import type { DashboardData, Metric, SeriesPoint } from "../lib/types";
 
 const { Text } = Typography;
@@ -26,24 +27,16 @@ interface Props {
 
 interface ChartRow {
   timestamp: number;
-  /** One key per city, holding the value of the selected metric. */
   [city: string]: number | null | undefined;
 }
 
 const METRICS: Metric[] = ["temperature", "humidity", "wind_speed"];
-/** Stable per-city colours; the pair is small enough that three suffice. */
-const PALETTE = ["#2f6fed", "#d46b08", "#13a8a8"];
 
 function toNumber(value: unknown): number | null {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-/**
- * Turn the backend's flat points — one row per (city, bucket) — into one row per
- * timestamp with one key per city, which is the shape Recharts overlays without
- * every series needing its own data array.
- */
 function pivot(points: readonly SeriesPoint[], metric: Metric): ChartRow[] {
   const byTimestamp = new Map<number, ChartRow>();
   for (const point of points) {
@@ -61,11 +54,6 @@ function pivot(points: readonly SeriesPoint[], metric: Metric): ChartRow[] {
   return [...byTimestamp.values()].sort((left, right) => left.timestamp - right.timestamp);
 }
 
-/**
- * Time series comparison (S7: "gráficos de series de tiempo y comparación entre
- * ciudades"). Temperature is the default overlay; the switch re-reads the same
- * cached points, so switching metrics never refetches.
- */
 export default function SeriesChart({ cities, data, loading, onAskChart }: Props) {
   const [metric, setMetric] = useState<Metric>("temperature");
   const rows = useMemo(() => pivot(data?.series ?? [], metric), [data?.series, metric]);
@@ -126,20 +114,30 @@ export default function SeriesChart({ cities, data, loading, onAskChart }: Props
         <div className="chart-box">
           <ResponsiveContainer width="100%" height={320}>
             <LineChart data={rows} margin={{ top: 12, right: 16, bottom: 4, left: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e6e9f0" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
               <XAxis
                 dataKey="timestamp"
                 type="number"
                 domain={["dataMin", "dataMax"]}
                 tickFormatter={(value: number) => formatClock(value)}
-                tick={{ fontSize: 11 }}
-                // 28px is fine on a wide screen and unreadable at 360px, where five
-                // HH:mm labels collide into noise. The gap is what decides how many
-                // ticks survive, so it has to scale with the label, not the chart.
+                tick={{ fontSize: 11, fill: "var(--text-secondary)" }}
+                stroke="var(--chart-axis)"
                 minTickGap={56}
               />
-              <YAxis tick={{ fontSize: 11 }} width={52} domain={["auto", "auto"]} />
+              <YAxis
+                tick={{ fontSize: 11, fill: "var(--text-secondary)" }}
+                stroke="var(--chart-axis)"
+                width={52}
+                domain={["auto", "auto"]}
+              />
               <Tooltip
+                contentStyle={{
+                  backgroundColor: "var(--surface-elevated)",
+                  border: "1px solid var(--border-subtle)",
+                  borderRadius: 10,
+                  color: "var(--text-primary)",
+                }}
+                labelStyle={{ color: "var(--text-secondary)" }}
                 labelFormatter={(label) => formatDateTime(Number(label))}
                 formatter={(value, name) => [formatMetric(toNumber(value), metric), String(name)]}
               />
@@ -150,8 +148,8 @@ export default function SeriesChart({ cities, data, loading, onAskChart }: Props
                   type="monotone"
                   dataKey={city}
                   name={city}
-                  stroke={PALETTE[index % PALETTE.length]}
-                  strokeWidth={2}
+                  stroke={CITY_PALETTE[index % CITY_PALETTE.length]}
+                  strokeWidth={2.2}
                   dot={false}
                   activeDot={{ r: 4 }}
                   connectNulls={false}

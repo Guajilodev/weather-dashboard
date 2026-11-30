@@ -1,30 +1,33 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const CITIES_PARAM = "cities";
-/** S7 asks for a two-city comparison; the backend cap can only shrink this. */
-const SELECTOR_SLOTS = 2;
+const INITIAL_CITY_COUNT = 2;
 
-/** Reads ?cities=A,B, dropping blanks and duplicates, order preserved. */
-function readFromSearch(search: string): string[] {
-  const raw = new URLSearchParams(search).get(CITIES_PARAM);
-  if (!raw) {
-    return [];
-  }
+function normalizeSelection(raw: readonly string[], limit: number): string[] {
   const cities: string[] = [];
-  for (const part of raw.split(",")) {
-    const city = part.trim();
-    if (city && !cities.includes(city)) {
+  const seen = new Set<string>();
+  for (const part of raw) {
+    const city = part.trim().replace(/\s+/g, " ");
+    const key = city.toLowerCase();
+    if (city && !seen.has(key)) {
+      seen.add(key);
       cities.push(city);
+      if (cities.length >= limit) {
+        break;
+      }
     }
   }
   return cities;
 }
 
-/**
- * Rewrites the query string in place. replaceState (not pushState) because the
- * URL mirrors UI state: a reload must restore the comparison, but every pick
- * must not become a history entry.
- */
+function readFromSearch(search: string, limit: number): string[] {
+  const raw = new URLSearchParams(search).get(CITIES_PARAM);
+  if (!raw) {
+    return [];
+  }
+  return normalizeSelection(raw.split(","), limit);
+}
+
 function writeToSearch(cities: string[]): void {
   const search = new URLSearchParams(window.location.search);
   if (cities.length > 0) {
@@ -44,82 +47,83 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
 }
 
 export interface CitySelection {
-  /** Cities to fetch. Always within the backend cap, no duplicates. */
   selected: string[];
-  /** How many selectors the backend lets us fill. */
   slots: number;
-  /** Null clears the slot; normalization refills it with the next known city. */
-  setSlot: (index: number, city: string | null) => void;
+  setCities: (cities: string[]) => void;
+  toggleCity: (city: string) => void;
 }
 
-/**
- * The pair of compared cities, kept in the URL so a reload (or a shared link)
- * reproduces the same dashboard.
- *
- * Selection is derived, never trusted: entries the backend does not know are
- * dropped and missing slots are filled from the known list, which is what keeps
- * `max_per_request` honest even when the query string says otherwise.
- */
-export function useCitySelection(knownCities: readonly string[], maxPerRequest: number): CitySelection {
-  const slots = useMemo(
-    () => Math.max(1, Math.min(SELECTOR_SLOTS, Math.max(1, Math.floor(maxPerRequest)))),
-    [maxPerRequest],
-  );
+export function useCitySelection(
+  knownCities: readonly string[],
+  maxPerRequest: number,
+): CitySelection {
+  const maxCities = useMemo(() => Math.max(1, Math.floor(maxPerRequest)), [maxPerRequest]);
+  const slots = Math.min(INITIAL_CITY_COUNT, maxCities);
 
-  const [selected, setSelected] = useState<string[]>(() => readFromSearch(window.location.search));
+  const [selected, setSelected] = useState<string[]>(() =>
+    readFromSearch(window.location.search, maxCities),
+  );
+  const seeded = useRef(selected.length > 0);
 
   useEffect(() => {
-    if (knownCities.length === 0) {
-      return;
-    }
     setSelected((current) => {
-      const valid = current.filter((city) => knownCities.includes(city)).slice(0, slots);
-      if (valid.length < slots) {
-        for (const city of knownCities) {
-          if (valid.length >= slots) {
-            break;
-          }
-          if (!valid.includes(city)) {
-            valid.push(city);
-          }
-        }
+      if (current.length > maxCities) {
+        return current.slice(0, maxCities);
       }
-      return sameList(valid, current) ? current : valid;
+      if (!seeded.current && current.length === 0 && knownCities.length > 0) {
+        seeded.current = true;
+        const defaults = knownCities.slice(0, slots);
+        return sameList(defaults, current) ? current : defaults;
+      }
+      return current;
     });
-  }, [knownCities, selected, slots]);
+  }, [knownCities, maxCities, slots]);
 
   useEffect(() => {
     writeToSearch(selected);
   }, [selected]);
 
-  // Back/forward changes the query string without React's knowledge.
   useEffect(() => {
-    const onPopState = () => setSelected(readFromSearch(window.location.search));
+    const onPopState = () => {
+      const fromUrl = readFromSearch(window.location.search, maxCities);
+      seeded.current = fromUrl.length > 0;
+      setSelected(fromUrl);
+    };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, []);
+  }, [maxCities]);
 
-  const setSlot = useCallback(
-    (index: number, city: string | null) => {
+  const setCities = useCallback(
+    (cities: string[]) => {
+      seeded.current = true;
       setSelected((current) => {
-        const next = [...current];
-        if (city === null) {
-          next.splice(index, 1);
-        } else {
-          const held = next.indexOf(city);
-          if (held === index) {
-            return current;
-          }
-          if (held !== -1) {
-            next.splice(held, 1);
-          }
-          next.splice(Math.min(index, next.length), 0, city);
-        }
-        return next.slice(0, slots);
+        const next = normalizeSelection(cities, maxCities);
+        return sameList(next, current) ? current : next;
       });
     },
-    [slots],
+    [maxCities],
   );
 
-  return { selected, slots, setSlot };
+  const toggleCity = useCallback(
+    (city: string) => {
+      seeded.current = true;
+      setSelected((current) => {
+        const lower = city.toLowerCase();
+        const existing = current.findIndex((item) => item.toLowerCase() === lower);
+        if (existing !== -1) {
+          if (current.length <= 1) {
+            return current;
+          }
+          return current.filter((_, index) => index !== existing);
+        }
+        if (current.length >= maxCities) {
+          return [...current.slice(0, maxCities - 1), city];
+        }
+        return [...current, city];
+      });
+    },
+    [maxCities],
+  );
+
+  return { selected, slots, setCities, toggleCity };
 }

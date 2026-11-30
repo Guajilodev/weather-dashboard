@@ -1,5 +1,7 @@
-import { Alert, Button, Card, Col, Layout, Row, Space, Typography } from "antd";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { CloudOutlined, MoonOutlined, SunOutlined } from "@ant-design/icons";
+import { useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Card, Col, Layout, Row, Space, Tooltip, Typography } from "antd";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { PendingChatPrompt } from "./components/ChatPanel";
 import CityCards from "./components/CityCards";
@@ -16,16 +18,23 @@ import { useDashboardData } from "./hooks/useDashboardData";
 import { useHealthDeps } from "./hooks/useHealthDeps";
 import { useWeatherSocket } from "./hooks/useWeatherSocket";
 import { errorMessage } from "./lib/errors";
-import { formatDateTime } from "./lib/format";
+import { formatDateTime, formatNumber } from "./lib/format";
+import { CITY_PALETTE } from "./lib/geo";
+import { CITIES_KEY } from "./lib/queryKeys";
 
 const { Content, Footer, Header } = Layout;
 const { Text, Title } = Typography;
 
 const EMPTY_CITIES: string[] = [];
-/** Only used before /api/cities/ answers; the response is what actually caps it. */
-const FALLBACK_MAX_CITIES = 2;
+const FALLBACK_MAX_CITIES = 3;
 
-export default function App() {
+interface AppProps {
+  isDark?: boolean;
+  onToggleTheme?: () => void;
+}
+
+export default function App({ isDark = true, onToggleTheme }: AppProps) {
+  const queryClient = useQueryClient();
   const citiesQuery = useCities();
   const knownCities = useMemo(
     () => citiesQuery.data?.cities ?? EMPTY_CITIES,
@@ -34,10 +43,24 @@ export default function App() {
   const catalogCoordinates = citiesQuery.data?.coordinates;
   const maxPerRequest = citiesQuery.data?.max_per_request ?? FALLBACK_MAX_CITIES;
 
-  const { selected, slots, setSlot } = useCitySelection(knownCities, maxPerRequest);
+  const { selected, slots, setCities, toggleCity } = useCitySelection(knownCities, maxPerRequest);
   const dashboard = useDashboardData(selected);
   const health = useHealthDeps();
   const socketStatus = useWeatherSocket();
+
+  useEffect(() => {
+    const loadedCities = dashboard.data?.cities;
+    if (!loadedCities || knownCities.length === 0) {
+      return;
+    }
+    const knownLower = new Set(knownCities.map((city) => city.toLowerCase()));
+    const hasNewCity = loadedCities.some(
+      (item) => item.status === "ok" && !knownLower.has(item.city.toLowerCase()),
+    );
+    if (hasNewCity) {
+      void queryClient.invalidateQueries({ queryKey: CITIES_KEY });
+    }
+  }, [dashboard.data?.cities, knownCities, queryClient]);
 
   const [chatOpen, setChatOpen] = useState(false);
   const [pendingPrompt, setPendingPrompt] = useState<PendingChatPrompt | null>(null);
@@ -49,6 +72,18 @@ export default function App() {
     setChatOpen(true);
   }, []);
 
+  const handleToggleChat = useCallback(() => {
+    setChatOpen((current) => !current);
+  }, []);
+
+  const handleCloseChat = useCallback(() => {
+    setChatOpen(false);
+  }, []);
+
+  const handlePendingPromptHandled = useCallback(() => {
+    setPendingPrompt(null);
+  }, []);
+
   const handleAskCity = useCallback(
     (city: string) => {
       openChatWithPrompt(`Resume el clima reciente y la tendencia de ${city} en las últimas 24 horas`);
@@ -58,7 +93,10 @@ export default function App() {
 
   const handleAskChart = useCallback(
     (metricLabel: string) => {
-      const pairLabel = selected.length >= 2 ? `${selected[0]} y ${selected[1]}` : selected[0] ?? "las ciudades seleccionadas";
+      const pairLabel =
+        selected.length >= 2
+          ? `${selected[0]} y ${selected[1]}`
+          : selected[0] ?? "las ciudades seleccionadas";
       openChatWithPrompt(`Compara la evolución de ${metricLabel} entre ${pairLabel} en las últimas 24 horas`);
     },
     [openChatWithPrompt, selected],
@@ -69,19 +107,62 @@ export default function App() {
   const dashboardLoading = dashboard.isPending && !dashboard.data;
 
   return (
-    <Layout style={{ minHeight: "100vh" }}>
+    <Layout className="app-shell">
       <Header className="app-header">
-        <div>
-          <Title level={4} className="app-title">
-            Weather Dashboard
-          </Title>
-          <Text className="app-subtitle">
-            Comparación de dos ciudades · PostgreSQL + Redis + WebSocket
-          </Text>
+        <div className="app-nav-inner">
+          <div className="app-brand">
+            <span className="app-brand-mark" aria-hidden="true">
+              <CloudOutlined />
+            </span>
+            <div className="app-brand-copy">
+              <Title level={4} className="app-title">
+                Weather Dashboard
+              </Title>
+              <Text className="app-subtitle">Monitoreo climático en vivo</Text>
+            </div>
+          </div>
+
+          {selected.length > 0 && (
+            <div className="app-nav-cities" aria-label="Ciudades activas">
+              {selected.map((city, index) => {
+                const match = data?.cities.find(
+                  (item) => item.city.toLowerCase() === city.toLowerCase(),
+                );
+                const temp = match?.current?.temperature;
+                return (
+                  <span key={city} className="app-nav-city-chip">
+                    <span
+                      className="city-color-dot"
+                      style={{ backgroundColor: CITY_PALETTE[index % CITY_PALETTE.length] }}
+                      aria-hidden="true"
+                    />
+                    <span className="app-nav-city-name">{match?.city ?? city}</span>
+                    {temp !== undefined && (
+                      <span className="app-nav-city-temp">{formatNumber(temp, 1)}°</span>
+                    )}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+
+          <Space size={8} align="center" className="app-nav-actions">
+            <span className="app-status-pill">
+              <ConnectionBadge status={socketStatus} />
+            </span>
+            {onToggleTheme && (
+              <Tooltip title={isDark ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}>
+                <Button
+                  type="text"
+                  className="theme-toggle-btn"
+                  aria-label={isDark ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
+                  icon={isDark ? <SunOutlined /> : <MoonOutlined />}
+                  onClick={onToggleTheme}
+                />
+              </Tooltip>
+            )}
+          </Space>
         </div>
-        <Space size={12} align="center">
-          <ConnectionBadge status={socketStatus} />
-        </Space>
       </Header>
 
       <Content className="app-content">
@@ -102,14 +183,21 @@ export default function App() {
 
           <Row gutter={[16, 16]}>
             <Col xs={24} lg={14}>
-              <Card size="small" title="Comparar ciudades">
+              <Card
+                size="small"
+                title="Comparar ciudades"
+                extra={
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    {selected.length}/{maxPerRequest}
+                  </Text>
+                }
+              >
                 <CitySelectors
                   cities={knownCities}
                   selected={selected}
-                  slots={slots}
                   maxPerRequest={maxPerRequest}
                   loading={citiesQuery.isPending}
-                  onChange={setSlot}
+                  onChange={setCities}
                 />
               </Card>
             </Col>
@@ -158,8 +246,7 @@ export default function App() {
                 data={data}
                 catalogCoordinates={catalogCoordinates}
                 loading={dashboardLoading || citiesQuery.isPending}
-                onSelectSlot={(slotIndex, city) => setSlot(slotIndex, city)}
-                onAskCity={handleAskCity}
+                onToggleCity={toggleCity}
               />
             </Col>
             <Col xs={24} xl={10}>
@@ -206,11 +293,11 @@ export default function App() {
 
       <FloatingChat
         open={chatOpen}
-        onToggle={() => setChatOpen((current) => !current)}
-        onClose={() => setChatOpen(false)}
+        onToggle={handleToggleChat}
+        onClose={handleCloseChat}
         selectedCities={selected}
         pendingPrompt={pendingPrompt}
-        onPendingPromptHandled={() => setPendingPrompt(null)}
+        onPendingPromptHandled={handlePendingPromptHandled}
       />
     </Layout>
   );

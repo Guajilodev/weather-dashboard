@@ -2,14 +2,13 @@ import type { CityCoordinates, DashboardCity } from "./types";
 
 const EARTH_RADIUS_KM = 6371;
 
-export const CITY_PALETTE = ["#2f6fed", "#d46b08", "#13a8a8"] as const;
+export const CITY_PALETTE = ["#4c8dff", "#f59e0b", "#2dd4bf"] as const;
 
 export interface ActiveMapCity {
   city: string;
   slotIndex: number;
   coordinates: CityCoordinates;
   temperature: number | null;
-  humidity: number | null;
 }
 
 export interface OtherMapCity {
@@ -79,7 +78,6 @@ export function resolveMapCities(
         slotIndex,
         coordinates: coord,
         temperature: match?.current?.temperature ?? null,
-        humidity: match?.current?.humidity ?? null,
       });
       activeLower.add(lower);
     }

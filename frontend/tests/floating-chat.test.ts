@@ -43,7 +43,7 @@ function renderFloating(props: {
 }
 
 describe("FloatingChat", () => {
-  it("renders the floating launcher button without a blocking modal backdrop", () => {
+  it("renders the floating launcher button without mounting ChatPanel while closed", () => {
     const markup = renderFloating({ open: false });
 
     expect(markup).toContain("floating-chat-fab");
@@ -51,6 +51,7 @@ describe("FloatingChat", () => {
     expect(markup).not.toContain("ant-modal-mask");
     expect(markup).not.toContain("ant-drawer-mask");
     expect(markup).not.toContain("floating-chat-window-open");
+    expect(markup).not.toContain("chat-layout-embedded");
   });
 
   it("renders the non-blocking floating window with active city context when open", () => {
