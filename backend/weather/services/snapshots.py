@@ -10,8 +10,8 @@ from django.db.models import Q
 from django.utils import timezone
 
 from weather.models import TrackedCity, WeatherData
-from weather.services import openweather
-from weather.services.openweather import OpenWeatherError
+from weather.services import open_meteo
+from weather.services.open_meteo import OpenMeteoError
 from weather.services.realtime import SOURCE_LIVE, broadcast_observation, snapshot_payload
 from weather.validation import age_seconds, iso_z, normalize_city
 
@@ -22,6 +22,14 @@ SOURCE_DB_FALLBACK = "db_fallback"
 
 _SNAPSHOT_PREFIX = "snapshot"
 _ERROR_PREFIX = "error"
+_FORECAST_PREFIX = "forecast_open_meteo"
+_FORECAST_ERROR_PREFIX = "error_forecast"
+_RECENT_PREFIX = "recent"
+_RECENT_ERROR_PREFIX = "error_recent"
+
+# S4: una ciudad se "completa" con las últimas horas del proveedor cuando tiene
+# menos de esta cantidad de observaciones guardadas en la ventana.
+MIN_WINDOW_OBSERVATIONS = 2
 
 
 def _snapshot_key(city: str) -> str:
@@ -36,14 +44,30 @@ def is_negatively_cached(city: str) -> bool:
     return bool(cache.get(_error_key(city)))
 
 
+def _opt_str(value: Decimal | None) -> str | None:
+    return None if value is None else str(value)
+
+
 def _row_to_cache(row: WeatherData) -> dict[str, Any]:
     return {
         "city": row.city,
         "temperature": str(row.temperature),
         "humidity": row.humidity,
         "wind_speed": str(row.wind_speed),
+        "feels_like": _opt_str(row.feels_like),
+        "pressure": _opt_str(row.pressure),
+        "condition": row.condition,
         "timestamp": iso_z(row.timestamp),
     }
+
+
+def _opt_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _hydrate(payload: dict[str, Any], source: str) -> dict[str, Any]:
@@ -53,6 +77,10 @@ def _hydrate(payload: dict[str, Any], source: str) -> dict[str, Any]:
         "temperature": float(payload["temperature"]),
         "humidity": int(payload["humidity"]),
         "wind_speed": float(payload["wind_speed"]),
+        # Defaults toleran entradas escritas antes de los campos nuevos.
+        "feels_like": _opt_float(payload.get("feels_like")),
+        "pressure": _opt_float(payload.get("pressure")),
+        "condition": payload.get("condition") or "",
         "timestamp": payload["timestamp"],
         "age_seconds": age_seconds(moment),
         "source": source,
@@ -70,6 +98,9 @@ def persist_observation(
     temperature: Decimal | float,
     humidity: int,
     wind_speed: Decimal | float,
+    feels_like: Decimal | float | None = None,
+    pressure: Decimal | float | None = None,
+    condition: str | None = None,
     observed_at: datetime | None = None,
 ) -> tuple[WeatherData, bool]:
     city = normalize_city(city)
@@ -99,15 +130,19 @@ def persist_observation(
             temperature=temperature,
             humidity=humidity,
             wind_speed=wind_speed,
+            feels_like=feels_like,
+            pressure=pressure,
+            condition=condition,
             timestamp=timestamp,
         )
 
     logger.info(
-        "observation stored city=%s temperature=%s humidity=%s wind_speed=%s",
+        "observation stored city=%s temperature=%s humidity=%s wind_speed=%s condition=%s",
         row.city,
         row.temperature,
         row.humidity,
         row.wind_speed,
+        row.condition,
     )
     broadcast_observation(row)
     return row, True
@@ -166,14 +201,14 @@ def _fetch_and_persist(
     city: str, *, create_tracked: bool = False
 ) -> tuple[WeatherData | None, bool, str | None]:
     try:
-        observation = openweather.fetch_current(city)
-    except openweather.CityNotFound as exc:
+        observation = open_meteo.fetch_current(city)
+    except open_meteo.CityNotFound as exc:
         cache.set(
             _error_key(city), "CityNotFound", settings.WEATHER_ERROR_CACHE_TTL_SECONDS
         )
         logger.info("city not found at provider city=%s error=%s", city, exc)
         return None, False, "city_not_found"
-    except OpenWeatherError as exc:
+    except OpenMeteoError as exc:
         error_name = type(exc).__name__
         cache.set(
             _error_key(city), error_name, settings.WEATHER_ERROR_CACHE_TTL_SECONDS
@@ -189,6 +224,9 @@ def _fetch_and_persist(
         temperature=observation.temperature,
         humidity=observation.humidity,
         wind_speed=observation.wind_speed,
+        feels_like=observation.feels_like,
+        pressure=observation.pressure,
+        condition=observation.condition,
         observed_at=observation.observed_at,
     )
     if observation.latitude is not None and observation.longitude is not None:
@@ -228,9 +266,6 @@ def get_snapshot(city: str) -> dict[str, Any] | None:
         cache.set(_snapshot_key(city), _row_to_cache(latest), remaining)
         return snapshot_payload(latest, SOURCE_CACHE)
 
-    if not openweather.is_configured():
-        return _db_fallback(city, reason="not_configured")
-
     error_marker = cache.get(_error_key(city))
     if error_marker:
         logger.info("negative cache hit city=%s marker=%s", city, error_marker)
@@ -249,7 +284,93 @@ def get_snapshots(cities: list[str]) -> list[dict[str, Any] | None]:
 
 def refresh_city(city: str) -> tuple[WeatherData | None, bool]:
     city = normalize_city(city)
-    if not openweather.is_configured() or is_negatively_cached(city):
+    if is_negatively_cached(city):
         return None, False
     row, created, _ = _fetch_and_persist(city)
     return row, created
+
+
+def _serialize_slot(slot: open_meteo.ForecastSlot) -> dict[str, Any]:
+    return {
+        "timestamp": iso_z(slot.at),
+        "date": slot.local_date.isoformat(),
+        "temperature": float(slot.temperature),
+        "humidity": slot.humidity,
+        "wind_speed": float(slot.wind_speed),
+        "precipitation_probability": slot.precipitation_probability,
+        "condition": slot.condition,
+    }
+
+
+def get_forecast(city: str) -> list[dict[str, Any]]:
+    """Pronóstico cacheado (shape interna compartida por dashboard y assistant).
+
+    Devuelve `[]` si el proveedor falla; el fallo se negativi-cachea brevemente
+    para no martillar la API, igual que las observaciones actuales.
+    """
+    city = normalize_city(city)
+    key = f"{_FORECAST_PREFIX}:{city.casefold()}"
+    error_key = f"{_FORECAST_ERROR_PREFIX}:{city.casefold()}"
+
+    cached = cache.get(key)
+    if cached is not None:
+        return cached
+    if cache.get(error_key):
+        logger.info("forecast negative cache hit city=%s", city)
+        return []
+
+    try:
+        slots = open_meteo.fetch_forecast(city)
+    except OpenMeteoError as exc:
+        cache.set(error_key, type(exc).__name__, settings.WEATHER_ERROR_CACHE_TTL_SECONDS)
+        logger.warning("forecast failure city=%s error=%s", city, exc)
+        return []
+    except Exception:
+        logger.exception("unexpected forecast failure city=%s", city)
+        return []
+
+    rows = [_serialize_slot(slot) for slot in slots]
+    cache.set(key, rows, settings.WEATHER_FORECAST_CACHE_TTL_SECONDS)
+    return rows
+
+
+def get_recent_points(city: str) -> list[dict[str, Any]]:
+    """Últimas horas del proveedor para completar series cortas (S4).
+
+    Viven sólo en Redis (TTL = ventana de frescura) y nunca se insertan en
+    `WeatherData`; el llamador las marca `estimated: true` en la respuesta.
+    """
+    city = normalize_city(city)
+    key = f"{_RECENT_PREFIX}:{city.casefold()}"
+    error_key = f"{_RECENT_ERROR_PREFIX}:{city.casefold()}"
+
+    cached = cache.get(key)
+    if cached is not None:
+        return cached
+    if cache.get(error_key):
+        logger.info("recent hours negative cache hit city=%s", city)
+        return []
+
+    try:
+        points = open_meteo.fetch_recent_hours(
+            city, hours=settings.WEATHER_RECENT_HOURS
+        )
+    except OpenMeteoError as exc:
+        cache.set(error_key, type(exc).__name__, settings.WEATHER_ERROR_CACHE_TTL_SECONDS)
+        logger.warning("recent hours failure city=%s error=%s", city, exc)
+        return []
+    except Exception:
+        logger.exception("unexpected recent hours failure city=%s", city)
+        return []
+
+    rows = [
+        {
+            "timestamp": iso_z(point.at),
+            "temperature": round(float(point.temperature), 2),
+            "humidity": round(float(point.humidity), 1),
+            "wind_speed": round(float(point.wind_speed), 2),
+        }
+        for point in points
+    ]
+    cache.set(key, rows, settings.WEATHER_FETCH_INTERVAL_SECONDS)
+    return rows

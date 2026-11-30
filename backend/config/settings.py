@@ -89,18 +89,14 @@ WEATHER_CITY_MAX_LENGTH = 80
 WEATHER_MAX_CITIES_PER_REQUEST = 3
 WEATHER_CITY_PATTERN = rf"^[A-Za-zÀ-ÖØ-öø-ÿ0-9\s.'\-]{{2,{WEATHER_CITY_MAX_LENGTH}}}$"
 
-OPENWEATHER_API_KEY = env_str("OPENWEATHER_API_KEY", "")
-OPENWEATHER_BASE_URL = env_str(
-    "OPENWEATHER_BASE_URL", "https://api.openweathermap.org/data/2.5/weather"
-)
-OPENWEATHER_FORECAST_URL = env_str(
-    "OPENWEATHER_FORECAST_URL", "https://api.openweathermap.org/data/2.5/forecast"
-)
+OPEN_METEO_BASE_URL = env_str("OPEN_METEO_BASE_URL", "https://api.open-meteo.com/v1/forecast")
 GEOCODING_SEARCH_URL = env_str(
     "GEOCODING_SEARCH_URL", "https://geocoding-api.open-meteo.com/v1/search"
 )
-OPENWEATHER_TIMEOUT_SECONDS = env_float("OPENWEATHER_TIMEOUT_SECONDS", 5.0)
-OPENWEATHER_UNITS = env_str("OPENWEATHER_UNITS", "metric")
+OPEN_METEO_TIMEOUT_SECONDS = env_float("OPEN_METEO_TIMEOUT_SECONDS", 5.0)
+# Horas de cierre más reciente con las que /api/dashboard-data/ completa la
+# serie de una ciudad con menos de dos observaciones en la ventana (S4).
+WEATHER_RECENT_HOURS = env_int("WEATHER_RECENT_HOURS", 4)
 WEATHER_FORECAST_CACHE_TTL_SECONDS = env_int("WEATHER_FORECAST_CACHE_TTL_SECONDS", 1800)
 WEATHER_GEOCODING_CACHE_TTL_SECONDS = env_int("WEATHER_GEOCODING_CACHE_TTL_SECONDS", 3600)
 

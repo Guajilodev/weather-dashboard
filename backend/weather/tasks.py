@@ -2,7 +2,7 @@ import logging
 
 from celery import shared_task
 
-from weather.services import openweather, snapshots
+from weather.services import snapshots
 
 logger = logging.getLogger("weather.tasks")
 
@@ -12,9 +12,6 @@ def refresh_tracked_cities() -> dict[str, int]:
     cities = snapshots.tracked_cities()
     if not cities:
         return {"cities": 0, "created": 0, "skipped": 0, "failed": 0}
-
-    if not openweather.is_configured():
-        return {"cities": len(cities), "created": 0, "skipped": len(cities), "failed": 0}
 
     created = 0
     skipped = 0

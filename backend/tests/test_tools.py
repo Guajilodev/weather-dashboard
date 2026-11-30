@@ -227,35 +227,36 @@ def test_comparar_ciudades_ranks_in_database(two_cities):
     assert result.data["missing_cities"] == ["Atlantis"]
 
 
-def test_consultar_pronostico_summarizes_and_caches(db, settings, monkeypatch):
-    from weather.services import openweather
+def test_consultar_pronostico_summarizes_and_caches(db, monkeypatch):
+    from weather.services import open_meteo
 
-    settings.OPENWEATHER_API_KEY = "fake-key"
-    now = timezone.now()
+    base = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
     calls: list[str] = []
 
-    def fake_forecast(city: str) -> list[openweather.ForecastSlot]:
+    def fake_forecast(city: str) -> list[open_meteo.ForecastSlot]:
         calls.append(city)
         return [
-            openweather.ForecastSlot(
-                at=now + timedelta(hours=3),
+            open_meteo.ForecastSlot(
+                at=base + timedelta(hours=9),
+                local_date=base.date(),
                 temperature=Decimal("22.00"),
                 humidity=50,
                 wind_speed=Decimal("3.50"),
-                rain_probability=20,
-                description="cielo claro",
+                precipitation_probability=20,
+                condition="Despejado",
             ),
-            openweather.ForecastSlot(
-                at=now + timedelta(hours=6),
+            open_meteo.ForecastSlot(
+                at=base + timedelta(hours=12),
+                local_date=base.date(),
                 temperature=Decimal("25.00"),
                 humidity=40,
                 wind_speed=Decimal("4.20"),
-                rain_probability=60,
-                description="lluvia ligera",
+                precipitation_probability=60,
+                condition="Lluvia ligera",
             ),
         ]
 
-    monkeypatch.setattr(openweather, "fetch_forecast", fake_forecast)
+    monkeypatch.setattr(open_meteo, "fetch_forecast", fake_forecast)
 
     first = execute_tool("consultar_pronostico", {"city": "Madrid", "days": 2})
     second = execute_tool("consultar_pronostico", {"city": "madrid", "days": 2})
@@ -263,17 +264,24 @@ def test_consultar_pronostico_summarizes_and_caches(db, settings, monkeypatch):
     assert first.ok is True
     assert second.ok is True
     assert len(calls) == 1
-    assert first.data["daily"][0]["rain_probability_max"] == 60
-    assert len(first.data["next_hours"]) == 2
+    assert first.data["daily"][0]["precipitation_probability_max"] == 60
+    assert first.data["daily"][0]["condition"] in ("Despejado", "Lluvia ligera")
+    assert len(first.data["next_slots"]) == 2
 
 
-def test_consultar_pronostico_reports_unconfigured_without_api_key(db, settings):
-    settings.OPENWEATHER_API_KEY = ""
+def test_consultar_pronostico_reports_provider_failure(db, monkeypatch):
+    from weather.services import open_meteo
+
+    def failing(city: str):
+        raise open_meteo.ProviderUnavailable("down")
+
+    monkeypatch.setattr(open_meteo, "fetch_forecast", failing)
 
     result = execute_tool("consultar_pronostico", {"city": "Madrid"})
 
     assert result.ok is False
-    assert result.error == "provider_not_configured"
+    assert result.error == "provider_unavailable"
+    assert result.requires_clarification is False
 
 
 def test_agent_marks_tool_error_and_keeps_single_system_message(db, settings, monkeypatch):
@@ -359,46 +367,43 @@ def test_date_filter_respects_user_timezone(db):
     assert local_result.count == 1
 
 
-def test_parse_forecast_groups_slots_by_city_timezone():
-    from datetime import datetime, timezone as dt_timezone
-
-    from weather.services.openweather import _parse_forecast
-
-    ts = int(datetime(2026, 11, 30, 1, 0, tzinfo=dt_timezone.utc).timestamp())
-    slots = _parse_forecast(
-        {
-            "city": {"timezone": -18000},
-            "list": [
-                {
-                    "dt": ts,
-                    "main": {"temp": 18.0, "humidity": 65},
-                    "wind": {"speed": 2.0},
-                    "pop": 0.4,
-                    "weather": [{"description": "nubes"}],
-                }
-            ],
-        }
+def test_consultar_clima_rows_include_the_new_fields(db):
+    WeatherData.objects.create(
+        city="Valencia",
+        temperature=Decimal("24.00"),
+        humidity=60,
+        wind_speed=Decimal("3.00"),
+        feels_like=Decimal("25.80"),
+        pressure=Decimal("1010.50"),
+        condition="Despejado",
+        timestamp=timezone.now(),
     )
 
-    assert slots[0].at.date().isoformat() == "2026-11-29"
-    assert slots[0].at.hour == 20
+    result = execute_tool("consultar_clima", {"city": "Valencia"})
+
+    row = result.data["rows"][0]
+    assert row["feels_like"] == 25.8
+    assert row["pressure"] == 1010.5
+    assert row["condition"] == "Despejado"
 
 
-def test_consultar_clima_falls_back_to_live_openweather_when_city_not_in_db(
-    db, settings, monkeypatch
+def test_consultar_clima_falls_back_to_live_open_meteo_when_city_not_in_db(
+    db, monkeypatch
 ):
-    from weather.services import openweather
+    from weather.services import open_meteo
 
-    settings.OPENWEATHER_API_KEY = "fake-key"
     monkeypatch.setattr(
-        openweather,
+        open_meteo,
         "fetch_current",
-        lambda city: openweather.Observation(
+        lambda city: open_meteo.Observation(
             city=city,
             temperature=Decimal("24.50"),
             humidity=62,
             wind_speed=Decimal("3.10"),
             observed_at=timezone.now(),
+            feels_like=Decimal("25.80"),
+            pressure=Decimal("1010.50"),
+            condition="Despejado",
         ),
     )
 
@@ -410,6 +415,23 @@ def test_consultar_clima_falls_back_to_live_openweather_when_city_not_in_db(
 
     assert live_result.ok is True
     assert live_result.count == 1
-    assert live_result.data["source"] == "live_openweather"
+    assert live_result.data["source"] == "live_open_meteo"
     assert live_result.data["rows"][0]["temperature"] == 24.5
+    assert live_result.data["rows"][0]["feels_like"] == 25.8
+    assert live_result.data["rows"][0]["condition"] == "Despejado"
     assert past_result.count == 0
+
+
+def test_consultar_clima_live_fallback_degrades_when_provider_fails(db, monkeypatch):
+    from weather.services import open_meteo
+
+    def failing(city: str):
+        raise open_meteo.ProviderUnavailable("down")
+
+    monkeypatch.setattr(open_meteo, "fetch_current", failing)
+
+    result = execute_tool("consultar_clima", {"city": "Valencia"})
+
+    assert result.ok is True
+    assert result.count == 0
+    assert result.data["rows"] == []

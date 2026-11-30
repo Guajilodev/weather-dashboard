@@ -18,16 +18,16 @@ docker compose up --build
 | WebSocket | ws://localhost:8080/ws/weather/ |
 | Backend directo (debug) | http://localhost:8000/api/health/ |
 
-Sin `.env` la aplicación levanta igual: usa el histórico en base de datos y lo reporta como
-`source="db_fallback"`. Para datos en vivo alcanza con poner `OPENWEATHER_API_KEY` y reiniciar.
-Para el chat, `LLM_API_KEY`.
+Sin `.env` la aplicación levanta igual: el proveedor de clima (Open-Meteo) **no usa API key**.
+Si el servicio está caído, usa el histórico en base de datos y lo reporta como
+`source="db_fallback"`. Para el chat, `LLM_API_KEY`.
 
 ---
 
 ## Verificación rápida
 
 ```bash
-curl -s localhost:8080/api/health/deps/ | jq        # postgres, redis, openweather, pipeline
+curl -s localhost:8080/api/health/deps/ | jq        # postgres, redis, provider, pipeline
 curl -s 'localhost:8080/api/cities/' | jq
 curl -s 'localhost:8080/api/weather/?city=Madrid&page=1&page_size=3' | jq '.count, .next'
 curl -s 'localhost:8080/api/dashboard-data/?cities=Madrid,Lima' | jq '.cities[].current.source'
@@ -68,7 +68,7 @@ curl -s -o /dev/null -D- 'localhost:8080/api/weather/export/?city=Madrid' | grep
                      │  refresca ciudades observadas c/30s│
                      └────────────────┬───────────────────┘
                                       │
-                                OpenWeather API
+                                Open-Meteo API
 ```
 
 ### Flujo de una lectura del dashboard
@@ -139,10 +139,10 @@ Toda respuesta lleva `source`:
 | --- | --- | --- |
 | `live` | Se acaba de consultar la API externa | badge verde |
 | `cache` | Cache Redis o fila dentro de la ventana | badge neutro |
-| `db_fallback` | La API falló o no está configurada | badge ámbar + edad del dato |
+| `db_fallback` | El proveedor falló (Open-Meteo no requiere key) | badge ámbar + edad del dato |
 
-`/api/dashboard-data/` agrega `provider_configured` para distinguir **"nadie configuró una key"**
-de **"el proveedor está caído"**: los dos dan `db_fallback` pero significan cosas muy distintas.
+`/api/dashboard-data/` trae además `degraded: true` cuando alguna ciudad se sirve con
+`db_fallback`: hoy eso sólo puede significar "el proveedor no respondió", no "falta una key".
 
 **Por qué:** un fallback que no se ve no es resiliencia, es un bug esperando a que alguien
 descubra que los números están viejos.
@@ -237,7 +237,7 @@ Parte B: `Conversation`, `Message`, `AgentRun`, `ToolCall`.
 | --- | --- | --- |
 | GET | `/api/weather/?city=&from=&to=&page=&page_size=` | `{count, next, previous, results}`. `count` es el `total` de AntD Table. `page_size` máximo 100 |
 | GET | `/api/weather/export/?city=&from=&to=` | CSV en streaming, `Content-Disposition: attachment` |
-| GET | `/api/dashboard-data/?cities=A,B` | Compuesto: `current`, `stats`, `series`, `degraded`, `provider_configured` |
+| GET | `/api/dashboard-data/?cities=A,B` | Compuesto: `current`, `forecast`, `stats`, `series` (con puntos `estimated`), `degraded` |
 | GET | `/api/cities/` | Selector de ciudades (distinct de la DB ∪ tracked) |
 | GET | `/api/health/deps/` | Estado de Postgres, Redis, configuración del proveedor y pipeline |
 | GET | `/api/health/` | Liveness sin dependencias (lo usa el healthcheck de Docker) |
@@ -257,7 +257,7 @@ Parte B: `Conversation`, `Message`, `AgentRun`, `ToolCall`.
 Cuatro capas, en orden:
 
 1. **Cache Redis** (`snapshot:{city}`, TTL = frescura restante del dato, no un TTL plano).
-2. **Cache negativo** (`error:{city}`, 15s): si el proveedor está caído o no hay key, no se lo
+2. **Cache negativo** (`error:{city}`, 15s): si el proveedor está caído, no se lo
    martilla una vez por request. El test lo verifica contando llamadas al proveedor.
 3. **Fila reciente en DB** (< ventana): se sirve sin llamar a la API.
 4. **Fallback a la última fila conocida**, marcada `db_fallback` con `age_seconds`.
@@ -266,6 +266,8 @@ Detalles que evitan bugs concretos:
 
 - **Dedupe por ciudad** con lock de asesoría transaccional (`pg_advisory_xact_lock(hashtext(city))`,
   sentencia fija con parámetro ligado). Sin esto, dos pestañas simultáneas insertan dos filas.
+- **Los puntos estimados (últimas 4 horas) viven sólo en Redis**: completan la serie del gráfico
+  cuando una ciudad tiene menos de dos observaciones en la ventana, y nunca se insertan en `WeatherData`.
 - **El broadcast ocurre después del commit**: una fila que hace rollback nunca se anuncia.
 - **El fan-out es fire-and-forget**: si Redis se cae, se loguea y el request sigue. La fila ya está
   persistida y el cliente se recupera por REST.
@@ -309,13 +311,19 @@ así es como una protección ausente sobrevive a una suite en verde.
 
 ## Datos de seed: son sintéticos, y está dicho
 
-`manage.py seed_weather` genera 24h de histórico determinista (cada 5 minutos por ciudad) para que
-el dashboard sea demostrable sin API key. Es idempotente: no hace nada si la tabla tiene filas, así
+`manage.py seed_weather` genera 24h de histórico determinista (cada 5 minutos por ciudad), con
+`feels_like`, `pressure` y `condition` completados, para que el dashboard sea demostrable sin
+costear ninguna API. Es idempotente: no hace nada si la tabla tiene filas, así
 que `docker compose up` puede llamarlo en cada arranque.
 
 **Estas filas no son mediciones.** Las genera este comando y ningún otro camino del sistema produce
-filas así: las reales vienen del proveedor a través de `weather/services`. Si configurás la API key,
-conviven en la misma tabla y las distinguís por `source`: las nuevas llegan como `live`.
+filas así: las reales vienen del proveedor a través de `weather/services`.
+
+Para pasar los campos nuevos a valores reales sobre filas ya existentes existe
+`manage.py backfill_weather_details`: lee las horas reales de Open-Meteo
+(`apparent_temperature`, `pressure_msl`, `weather_code`) y empareja cada fila con la hora más
+cercana, sin tocar timestamps ni crear filas. La migración que agrega las columnas es offline por
+diseño — nunca hace llamadas de red.
 
 ---
 
@@ -480,11 +488,13 @@ no puede satisfacer por casualidad.
 Ver `.env.example` para el catálogo completo con comentarios. Las que importan:
 
 > `docker compose` lee `.env`, no `.env.example`, así que la copia es manual: `cp .env.example .env`. El
-> template no lleva valores reales — las dos API keys van vacías y se completan en tu copia local.
+> template no lleva valores reales — la API key del LLM va vacía y se completa en tu copia local.
+> El clima no necesita key: Open-Meteo es gratuito y sin credenciales.
 
 | Variable | Default | Para qué |
 | --- | --- | --- |
-| `OPENWEATHER_API_KEY` | vacío | Sin key: histórico desde DB, `db_fallback` |
+| `OPEN_METEO_BASE_URL` | `https://api.open-meteo.com/v1/forecast` | Endpoint del proveedor de clima (sin key) |
+| `OPEN_METEO_TIMEOUT_SECONDS` | 5 | Timeout de cada request al proveedor |
 | `LLM_MODEL` | `groq/openai/gpt-oss-20b` | Proveedor del agente, sin tocar código |
 | `LLM_API_KEY` | vacío | Credencial del LLM, sólo backend |
 | `WEATHER_FETCH_INTERVAL_SECONDS` | 30 | TTL de cache = dedupe = intervalo de beat (la ventana única) |
@@ -494,22 +504,22 @@ Ver `.env.example` para el catálogo completo con comentarios. Las que importan:
 | `LLM_MAX_TOOL_ITERATIONS` | 4 | Tope de rondas de tools |
 | `FRONTEND_PORT` | 8080 | Puerto del host para la UI |
 
-### Cómo obtener las dos keys
+### Cómo obtener la key del LLM
 
 | Key | Dónde | Ojo con esto |
 | --- | --- | --- |
-| `OPENWEATHER_API_KEY` | https://home.openweathermap.org/api_keys | una key nueva tarda **entre 10 minutos y 2 horas** en activarse; mientras tanto la API responde `401` y el dashboard queda en `db_fallback` |
 | `LLM_API_KEY` | https://aistudio.google.com/apikey | desde el **28/05/2026** las keys nuevas de AI Studio son auth keys con formato **`AQ.Ab…`** (53 caracteres), no `AIza…`; la lista las muestra **enmascaradas**, hay que abrir el detalle y usar "Copy key" |
 
-Ninguna se versiona: `.env` está en `.gitignore` desde el primer commit, así que las
-keys no entran al repositorio en el flujo normal de trabajo.
+No se versiona: `.env` está en `.gitignore` desde el primer commit, así que la
+key no entra al repositorio en el flujo normal de trabajo.
 
 ---
 
 ## Limitaciones (y qué haría distinto)
 
-- **La API key de OpenWeather y la del LLM son del evaluador.** Sin ellas la app funciona igual pero
-  en modo degradado; está dicho y es visible en la UI, no escondido.
+- **La API key del LLM es del evaluador.** Open-Meteo no necesita key: el clima en vivo funciona
+  siempre; si el proveedor se cae, la app entra en modo degradado y está dicho, visible en la UI,
+  no escondido.
 - **Un grupo de WebSocket para todos.** Con cientos de clientes mirando ciudades disjuntas, el paso
   siguiente es `weather.{city}`. A esta escala sería sobre-ingeniería.
 - **Sin autenticación**, tal como pide el enunciado. En producción: auth por token, rate limiting por
@@ -561,7 +571,7 @@ Distribución aproximada del esfuerzo de la primera sesión: arquitectura y deci
 backend/
   config/            settings, ASGI, Celery, manejo de errores
   weather/           dominio climático
-    services/        openweather (cliente), snapshots (orquestación), realtime (fan-out)
+    services/        open_meteo (cliente), snapshots (orquestación), realtime (fan-out)
     queries.py       agregación y downsampling en SQL
     validation.py    reglas compartidas por endpoints y tools
     tests, urls, views, serializers, consumers, tasks

@@ -10,9 +10,16 @@ from django.db import transaction
 from django.utils import timezone
 
 from weather.models import WeatherData
+from weather.services.open_meteo import weather_code_label
 from weather.validation import normalize_city
 
 STEP_MINUTES = 5
+
+# Códigos WMO plausibles para el histórico sintético; las etiquetas salen del
+# mismo vocabulario que el proveedor real (contrato de unidades).
+_SEED_CODES_LIGHT = (0, 1, 2)
+_SEED_CODES_VARIABLE = (2, 3, 61)
+_SEED_CODES_WET = (61, 63, 80)
 
 
 def _profile(city: str) -> tuple[float, float, float, float]:
@@ -25,8 +32,18 @@ def _profile(city: str) -> tuple[float, float, float, float]:
     )
 
 
+def _seed_condition(humidity: float, rng: random.Random) -> str:
+    if humidity < 50.0:
+        code = rng.choice(_SEED_CODES_LIGHT)
+    elif humidity < 70.0:
+        code = rng.choice(_SEED_CODES_VARIABLE)
+    else:
+        code = rng.choice(_SEED_CODES_WET)
+    return weather_code_label(code)
+
+
 class Command(BaseCommand):
-    help = "Seed synthetic weather history for the demo (idempotent)."
+    help = "Seed synthetic weather history for the demo, including the new detail fields (idempotent)."
 
     def add_arguments(self, parser: Any) -> None:
         parser.add_argument(
@@ -78,6 +95,14 @@ class Command(BaseCommand):
                     temperature = base_temperature + amplitude * swing + rng.uniform(-0.6, 0.6)
                     humidity = humidity_base - 12.0 * swing + rng.uniform(-4.0, 4.0)
                     wind_speed = max(0.0, wind_base + rng.uniform(-1.2, 1.8))
+                    # Aparente: el viento enfría y la humedad calienta levemente.
+                    feels_like = (
+                        temperature
+                        - min(wind_speed, 12.0) * 0.28
+                        + max(humidity - 60.0, 0.0) * 0.02
+                        + rng.uniform(-0.5, 0.5)
+                    )
+                    pressure = 1013.0 + 9.0 * math.cos(2 * math.pi * (hour_of_day - 4.0) / 24.0) + rng.uniform(-4.0, 4.0)
 
                     batch.append(
                         WeatherData(
@@ -85,6 +110,9 @@ class Command(BaseCommand):
                             temperature=round(temperature, 2),
                             humidity=int(min(100, max(0, round(humidity)))),
                             wind_speed=round(wind_speed, 2),
+                            feels_like=round(feels_like, 2),
+                            pressure=round(pressure, 2),
+                            condition=_seed_condition(humidity, rng),
                             timestamp=moment,
                         )
                     )

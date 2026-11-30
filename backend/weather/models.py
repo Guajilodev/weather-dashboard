@@ -9,6 +9,9 @@ class WeatherData(models.Model):
     temperature = models.DecimalField(max_digits=5, decimal_places=2)
     humidity = models.SmallIntegerField()
     wind_speed = models.DecimalField(max_digits=5, decimal_places=2)
+    feels_like = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    pressure = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    condition = models.CharField(max_length=40, null=True, blank=True)
     timestamp = models.DateTimeField(default=timezone.now, db_index=True)
 
     class Meta:

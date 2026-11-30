@@ -142,7 +142,7 @@ Tabla de qué está probado y qué no, sin maquillar:
 
 ## Checklist antes de grabar
 
-- [ ] `cp env.example .env` con `OPENWEATHER_API_KEY` y `LLM_API_KEY` (si se van a mostrar en vivo).
+- [ ] `cp env.example .env` con `LLM_API_KEY` (si se van a mostrar en vivo). Open-Meteo no usa API key.
 - [ ] Cerrar pestañas, notificaciones y cualquier cosa con credenciales visibles.
 - [ ] **Nunca** abrir `.env` en pantalla. Si hace falta mostrarlo, mostrar `env.example`.
 - [ ] Terminal con fuente legible (16pt+) y zoom del editor al 120%.

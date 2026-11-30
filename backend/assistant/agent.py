@@ -231,7 +231,7 @@ def run_agent(
                 status = AgentRun.Status.CLARIFICATION
                 pending_instruction = prompts.CLARIFICATION_INSTRUCTION
                 force_text_only = True
-            elif any(result.error == "provider_not_configured" for result in round_results):
+            elif any(result.error == "provider_unavailable" for result in round_results):
                 status = AgentRun.Status.TOOL_ERROR
                 force_text_only = True
             elif _has_tool_error(round_results):

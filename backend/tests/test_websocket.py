@@ -46,6 +46,10 @@ def test_persisted_observation_is_pushed_to_clients(db):
     assert message["payload"]["city"] == "Madrid"
     assert message["payload"]["temperature"] == 19.5
     assert message["payload"]["source"] == "live"
+    # contrato de Observación (S3/S6): los nuevos campos siempre viajan
+    assert message["payload"]["feels_like"] is None
+    assert message["payload"]["pressure"] is None
+    assert message["payload"]["condition"] == ""
 
 
 def test_ping_is_answered_pong(db):

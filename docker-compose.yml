@@ -7,8 +7,9 @@
 # y el frontend servido por nginx (que además proxya /api y /ws al backend).
 #
 # Todas las variables tienen un default funcional: el stack levanta sin crear
-# .env. Para configurar de verdad:
-#     cp .env.example .env      # y completar OPENWEATHER_API_KEY / LLM_API_KEY
+# .env. El proveedor de clima (Open-Meteo) no usa API key. Para configurar
+# de verdad el chat:
+#     cp .env.example .env      # y completar LLM_API_KEY
 #
 # Compose lee .env automáticamente para la interpolación de ${VAR:-default}.
 # =============================================================================
@@ -30,10 +31,8 @@ x-backend-env: &backend-env
   REDIS_CACHE_DB: ${REDIS_CACHE_DB:-0}
   REDIS_CHANNELS_DB: ${REDIS_CHANNELS_DB:-1}
   REDIS_CELERY_DB: ${REDIS_CELERY_DB:-2}
-  OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:-}
-  OPENWEATHER_BASE_URL: ${OPENWEATHER_BASE_URL:-https://api.openweathermap.org/data/2.5/weather}
-  OPENWEATHER_TIMEOUT_SECONDS: ${OPENWEATHER_TIMEOUT_SECONDS:-5}
-  OPENWEATHER_UNITS: ${OPENWEATHER_UNITS:-metric}
+  OPEN_METEO_BASE_URL: ${OPEN_METEO_BASE_URL:-https://api.open-meteo.com/v1/forecast}
+  OPEN_METEO_TIMEOUT_SECONDS: ${OPEN_METEO_TIMEOUT_SECONDS:-5}
   WEATHER_FETCH_INTERVAL_SECONDS: ${WEATHER_FETCH_INTERVAL_SECONDS:-30}
   WEATHER_ERROR_CACHE_TTL_SECONDS: ${WEATHER_ERROR_CACHE_TTL_SECONDS:-15}
   WEATHER_TRACKED_CITY_WINDOW_MINUTES: ${WEATHER_TRACKED_CITY_WINDOW_MINUTES:-10}

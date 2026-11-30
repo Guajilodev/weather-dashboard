@@ -24,7 +24,7 @@ from rest_framework.views import APIView
 from weather import queries
 from weather.pagination import WeatherPagination
 from weather.serializers import WeatherDataSerializer
-from weather.services import openweather, snapshots
+from weather.services import open_meteo, snapshots
 from weather.validation import (
     iso_z,
     normalize_city,
@@ -82,15 +82,30 @@ class _CsvEcho:
 
 def _csv_rows(queryset: Any) -> Iterator[str]:
     writer = csv.writer(_CsvEcho())
-    yield writer.writerow(["id", "city", "temperature", "humidity", "wind_speed", "timestamp"])
+    yield writer.writerow(
+        [
+            "id",
+            "city",
+            "condition",
+            "temperature",
+            "feels_like",
+            "humidity",
+            "wind_speed",
+            "pressure",
+            "timestamp",
+        ]
+    )
     for row in queryset.iterator(chunk_size=2000):
         yield writer.writerow(
             [
                 row.id,
                 _csv_cell(row.city),
+                row.condition,
                 row.temperature,
+                row.feels_like,
                 row.humidity,
                 row.wind_speed,
+                row.pressure,
                 iso_z(row.timestamp),
             ]
         )
@@ -123,6 +138,43 @@ class WeatherExportView(APIView):
         response["Cache-Control"] = "no-store"
         logger.info("csv export city=%s from=%s to=%s", city, date_from, date_to)
         return response
+
+
+def _forecast_payload(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {
+            "timestamp": row["timestamp"],
+            "temperature": row["temperature"],
+            "humidity": row["humidity"],
+            "wind_speed": row["wind_speed"],
+            "precipitation_probability": row["precipitation_probability"],
+            "condition": row["condition"],
+        }
+        for row in rows
+    ]
+
+
+def _complete_sparse_series(
+    items: list[dict[str, Any]],
+    series_points: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """S4: ciudades con < 2 observaciones en la ventana se completan con las
+    últimas horas del proveedor (Redis-only, marcadas `estimated`)."""
+    for point in series_points:
+        point.setdefault("estimated", False)
+
+    if settings.WEATHER_SERIES_HOURS < settings.WEATHER_RECENT_HOURS:
+        return series_points
+
+    for item in items:
+        samples = (item["stats"] or {}).get("samples", 0)
+        if samples >= snapshots.MIN_WINDOW_OBSERVATIONS:
+            continue
+        for row in snapshots.get_recent_points(item["city"]):
+            series_points.append({**row, "city": item["city"], "estimated": True})
+
+    series_points.sort(key=lambda point: (point["timestamp"], point["city"]))
+    return series_points
 
 
 class DashboardDataView(APIView):
@@ -167,6 +219,7 @@ class DashboardDataView(APIView):
                         "current": snap,
                         "stats": stats_by_city.get(city.casefold()),
                         "coordinates": coords_by_city.get(canonical_city.casefold()),
+                        "forecast": _forecast_payload(snapshots.get_forecast(canonical_city)),
                         "status": "ok" if snap else "no_data",
                     }
                 )
@@ -178,6 +231,7 @@ class DashboardDataView(APIView):
             series_points = queries.series(
                 cities, since=since, bucket_seconds=bucket_seconds
             )
+            series_points = _complete_sparse_series(items, series_points)
 
         return Response(
             {
@@ -185,7 +239,6 @@ class DashboardDataView(APIView):
                 "window_hours": window_hours,
                 "bucket_seconds": bucket_seconds,
                 "refresh_interval_seconds": settings.WEATHER_FETCH_INTERVAL_SECONDS,
-                "provider_configured": openweather.is_configured(),
                 "cities": items,
                 "series": series_points,
                 "degraded": degraded,
@@ -238,8 +291,8 @@ class CitySearchView(APIView):
 
         results: list[dict[str, str]] = []
         try:
-            suggestions = openweather.search_cities(query, limit=6)
-        except openweather.OpenWeatherError:
+            suggestions = open_meteo.search_cities(query, limit=6)
+        except open_meteo.OpenMeteoError:
             suggestions = []
         else:
             for item in suggestions:
@@ -269,14 +322,7 @@ class HealthDepsView(APIView):
             {
                 "postgres": postgres,
                 "redis": self._redis(),
-                "openweather": {
-                    "configured": openweather.is_configured(),
-                    "detail": (
-                        "Servicio de clima en vivo activo."
-                        if openweather.is_configured()
-                        else "Servicio en vivo sin configurar; se muestran datos guardados."
-                    ),
-                },
+                "provider": {"name": "Open-Meteo"},
                 "pipeline": {
                     "refresh_interval_seconds": settings.WEATHER_FETCH_INTERVAL_SECONDS,
                     "tracked_city_window_minutes": settings.WEATHER_TRACKED_CITY_WINDOW_MINUTES,

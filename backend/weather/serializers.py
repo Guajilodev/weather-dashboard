@@ -14,9 +14,21 @@ class IsoZDateTimeField(serializers.ReadOnlyField):
 class WeatherDataSerializer(serializers.ModelSerializer):
     temperature = serializers.FloatField(read_only=True)
     wind_speed = serializers.FloatField(read_only=True)
+    feels_like = serializers.FloatField(read_only=True)
+    pressure = serializers.FloatField(read_only=True)
     timestamp = IsoZDateTimeField()
 
     class Meta:
         model = WeatherData
-        fields = ["id", "city", "temperature", "humidity", "wind_speed", "timestamp"]
+        fields = [
+            "id",
+            "city",
+            "condition",
+            "temperature",
+            "feels_like",
+            "humidity",
+            "wind_speed",
+            "pressure",
+            "timestamp",
+        ]
         read_only_fields = ["id", "city", "humidity"]

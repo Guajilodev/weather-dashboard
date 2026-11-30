@@ -34,7 +34,7 @@ flowchart TB
         PG[("PostgreSQL<br/>histórico · chat · runs")]
     end
 
-    OW["OpenWeather API"]
+    OM["Open-Meteo API<br/>(sin API key)"]
     LLM["Proveedor LLM<br/>(vía LiteLLM)"]
 
     UI -->|HTTP| NGX
@@ -46,7 +46,7 @@ flowchart TB
     API --> AGT
     SVC --> R0
     SVC --> PG
-    SVC -->|fallback| OW
+    SVC -->|fallback| OM
     SVC -->|broadcast| R1
     WSC --> R1
     R1 --> WSC
@@ -68,7 +68,7 @@ sequenceDiagram
     participant S as snapshots.py
     participant C as Redis (cache)
     participant P as PostgreSQL
-    participant W as OpenWeather
+    participant W as Open-Meteo
 
     B->>N: GET /api/dashboard-data/?cities=Madrid,Lima
     N->>D: proxy (misma origen)
@@ -85,13 +85,13 @@ sequenceDiagram
                 P-->>S: fila reciente
                 S-->>D: source="cache"
             else fila vieja o inexistente
-                S->>W: GET /data/2.5/weather
+                S->>W: GET /v1/forecast?current=...&wind_speed_unit=ms
                 alt API ok
                     W-->>S: observación
                     S->>P: insert (dedupe por ventana + advisory lock)
                     S->>C: set snapshot (TTL = frescura restante)
                     S-->>D: source="live"
-                else API caída o sin key
+                else API caída
                     S->>C: set error:{city} (15s)
                     S->>P: última fila conocida
                     S-->>D: source="db_fallback" + age_seconds
@@ -100,7 +100,8 @@ sequenceDiagram
         end
     end
     D->>P: serie downsampleada en SQL (bucket = ventana/180) + agregados
-    D-->>N: {cities, series, stats, degraded, provider_configured}
+    D->>C: forecast:{city} cacheado y, si hay <2 obs en ventana,<br/>últimas 4 horas (Redis-only, `estimated`)
+    D-->>N: {cities (+forecast), series (+estimated), stats, degraded}
     N-->>B: JSON
 ```
 

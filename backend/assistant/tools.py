@@ -8,7 +8,6 @@ from datetime import date, timezone as dt_timezone, tzinfo
 from typing import Any, Literal
 
 from django.conf import settings
-from django.core.cache import cache
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Avg, Count, Max, Min, QuerySet
 from django.db.models.functions import Upper
@@ -22,7 +21,7 @@ from pydantic import (
 )
 
 from weather.models import WeatherData
-from weather.services import openweather
+from weather.services import open_meteo, snapshots
 from weather.validation import (
     iso_z,
     normalize_city,
@@ -37,8 +36,6 @@ METRIC_UNITS: dict[str, str] = {
     "humidity": "%",
     "wind_speed": "m/s",
 }
-
-_FORECAST_CACHE_PREFIX = "forecast"
 
 
 class _DateRangeArgs(BaseModel):
@@ -174,13 +171,20 @@ class ToolResult:
         return summary
 
 
+def _opt_float(value) -> float | None:
+    return None if value is None else float(value)
+
+
 def _row_payload(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": row["id"],
         "city": row["city"],
+        "condition": row["condition"],
         "temperature": float(row["temperature"]),
+        "feels_like": _opt_float(row["feels_like"]),
         "humidity": row["humidity"],
         "wind_speed": float(row["wind_speed"]),
+        "pressure": _opt_float(row["pressure"]),
         "timestamp": iso_z(row["timestamp"]),
     }
 
@@ -256,17 +260,25 @@ def consultar_clima(
     rows = [
         _row_payload(row)
         for row in queryset.order_by("-timestamp", "-id").values(
-            "id", "city", "temperature", "humidity", "wind_speed", "timestamp"
+            "id",
+            "city",
+            "condition",
+            "temperature",
+            "feels_like",
+            "humidity",
+            "wind_speed",
+            "pressure",
+            "timestamp",
         )[: args.limit]
     ]
 
-    if total == 0 and openweather.is_configured():
+    if total == 0:
         today_local = timezone.now().astimezone(tz).date()
         is_past_only = args.date_to is not None and args.date_to < today_local
         if not is_past_only:
             try:
-                live = openweather.fetch_current(city)
-            except openweather.OpenWeatherError:
+                live = open_meteo.fetch_current(city)
+            except open_meteo.OpenMeteoError:
                 live = None
             if live is not None:
                 live_row = {
@@ -274,6 +286,9 @@ def consultar_clima(
                     "temperature": float(live.temperature),
                     "humidity": live.humidity,
                     "wind_speed": float(live.wind_speed),
+                    "feels_like": _opt_float(live.feels_like),
+                    "pressure": _opt_float(live.pressure),
+                    "condition": live.condition or None,
                     "timestamp": iso_z(live.observed_at),
                 }
                 elapsed = int((time.monotonic() - started) * 1000)
@@ -284,8 +299,8 @@ def consultar_clima(
                         "rows": [live_row],
                         "returned": 1,
                         "total_matching": 1,
-                        "source": "live_openweather",
-                        "note": "No había histórico guardado para esta ciudad; lectura actual obtenida en vivo desde OpenWeather.",
+                        "source": "live_open_meteo",
+                        "note": "No había histórico guardado para esta ciudad; lectura actual obtenida en vivo desde Open-Meteo.",
                     },
                     count=1,
                     filters=_filters_dict(city, args.date_from, args.date_to),
@@ -494,45 +509,40 @@ def comparar_ciudades(
     )
 
 
-def _serialize_slot(slot: openweather.ForecastSlot) -> dict[str, Any]:
-    return {
-        "at": slot.at.isoformat(),
-        "date": slot.at.date().isoformat(),
-        "temperature": float(slot.temperature),
-        "humidity": slot.humidity,
-        "wind_speed": float(slot.wind_speed),
-        "rain_probability": slot.rain_probability,
-        "description": slot.description,
-    }
-
-
-def _summarize_forecast(slots: list[dict[str, Any]], days: int) -> dict[str, Any]:
+def _summarize_forecast(rows: list[dict[str, Any]], days: int) -> dict[str, Any]:
     by_day: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for slot in slots:
-        by_day[slot["date"]].append(slot)
+    for row in rows:
+        by_day[row["date"]].append(row)
 
     daily: list[dict[str, Any]] = []
     for day_key in sorted(by_day)[:days]:
-        day_slots = by_day[day_key]
-        descriptions = [s["description"] for s in day_slots if s["description"]]
-        top_condition = Counter(descriptions).most_common(1)[0][0] if descriptions else ""
+        day_rows = by_day[day_key]
+        conditions = [row["condition"] for row in day_rows if row["condition"]]
+        top_condition = Counter(conditions).most_common(1)[0][0] if conditions else ""
         daily.append(
             {
                 "date": day_key,
-                "temp_min": round(min(s["temperature"] for s in day_slots), 1),
-                "temp_max": round(max(s["temperature"] for s in day_slots), 1),
+                "temp_min": round(min(row["temperature"] for row in day_rows), 1),
+                "temp_max": round(max(row["temperature"] for row in day_rows), 1),
                 "humidity_avg": round(
-                    sum(s["humidity"] for s in day_slots) / len(day_slots)
+                    sum(row["humidity"] for row in day_rows) / len(day_rows)
                 ),
-                "wind_max": round(max(s["wind_speed"] for s in day_slots), 1),
-                "rain_probability_max": max(s["rain_probability"] for s in day_slots),
+                "wind_max": round(max(row["wind_speed"] for row in day_rows), 1),
+                "precipitation_probability_max": max(
+                    row["precipitation_probability"] for row in day_rows
+                ),
                 "condition": top_condition,
             }
         )
 
     return {
-        "units": {"temperature": "°C", "humidity": "%", "wind_speed": "m/s", "rain_probability": "%"},
-        "next_hours": slots[:4],
+        "units": {
+            "temperature": "°C",
+            "humidity": "%",
+            "wind_speed": "m/s",
+            "precipitation_probability": "%",
+        },
+        "next_slots": rows[:4],
         "daily": daily,
     }
 
@@ -565,45 +575,24 @@ def consultar_pronostico(
         return _validation_failure(name, "; ".join(exc.messages))
 
     filters = {"city": city, "days": args.days}
-    cache_key = f"{_FORECAST_CACHE_PREFIX}:{city.casefold()}"
-    cached_slots = cache.get(cache_key)
-
-    if cached_slots is None:
-        if not openweather.is_configured():
-            return ToolResult(
-                name=name,
-                ok=False,
-                error="provider_not_configured",
-                detail="OPENWEATHER_API_KEY no está configurada para pronósticos futuros.",
-                filters=filters,
-                latency_ms=int((time.monotonic() - started) * 1000),
-            )
-        try:
-            raw_slots = openweather.fetch_forecast(city)
-        except openweather.CityNotFound:
-            return ToolResult(
-                name=name,
-                ok=False,
-                error="no_data",
-                detail=f"No se encontró pronóstico para {city}.",
-                filters=filters,
-                latency_ms=int((time.monotonic() - started) * 1000),
-            )
-        except openweather.OpenWeatherError as exc:
-            return ToolResult(
-                name=name,
-                ok=False,
-                error="provider_unavailable",
-                detail=str(exc),
-                filters=filters,
-                latency_ms=int((time.monotonic() - started) * 1000),
-            )
-
-        cached_slots = [_serialize_slot(slot) for slot in raw_slots]
-        cache.set(cache_key, cached_slots, settings.WEATHER_FORECAST_CACHE_TTL_SECONDS)
-
-    summary = _summarize_forecast(cached_slots, args.days)
+    rows = snapshots.get_forecast(city)
     elapsed = int((time.monotonic() - started) * 1000)
+
+    if not rows:
+        return ToolResult(
+            name=name,
+            ok=False,
+            error="provider_unavailable",
+            detail=(
+                "Open-Meteo no tiene pronóstico disponible para esa ciudad en este momento; "
+                "se puede consultar el histórico guardado."
+            ),
+            count=0,
+            filters=filters,
+            latency_ms=elapsed,
+        )
+
+    summary = _summarize_forecast(rows, args.days)
 
     return ToolResult(
         name=name,
