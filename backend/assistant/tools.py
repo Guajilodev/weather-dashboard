@@ -78,8 +78,8 @@ class CalcularEstadisticaArgs(_DateRangeArgs):
 class CompararCiudadesArgs(_DateRangeArgs):
     cities: list[str] = Field(
         min_length=2,
-        max_length=6,
-        description="Lista de 2 a 6 ciudades a comparar.",
+        max_length=settings.WEATHER_MAX_CITIES_PER_REQUEST,
+        description=f"Lista de 2 a {settings.WEATHER_MAX_CITIES_PER_REQUEST} ciudades a comparar.",
     )
     metric: Literal["temperature", "humidity", "wind_speed"] = Field(
         description="Métrica a comparar."
@@ -661,7 +661,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     _tool_definition(
         "comparar_ciudades",
         (
-            "Compara de 2 a 6 ciudades en una sola consulta calculando promedio, "
+            f"Compara de 2 a {settings.WEATHER_MAX_CITIES_PER_REQUEST} ciudades en una sola consulta calculando promedio, "
             "mínimo o máximo de una métrica y devolviendo el ranking ordenado."
         ),
         CompararCiudadesArgs,
