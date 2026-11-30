@@ -55,7 +55,6 @@ def test_persist_does_not_store_the_same_observation_twice(db):
     assert second_created is False
     assert second.pk == first.pk
     assert WeatherData.objects.count() == 1
-    # The stored row keeps the values it was written with.
     assert second.temperature == Decimal("20.00")
 
 
@@ -126,7 +125,6 @@ def test_provider_failure_is_cached_negatively(db, settings, monkeypatch):
     snapshots.get_snapshot("Madrid")
     snapshots.get_snapshot("Madrid")
 
-    # One attempt, not two: the negative cache absorbs the second request.
     assert len(calls) == 1
 
 
@@ -173,8 +171,6 @@ def test_refresh_city_does_not_extend_the_tracking_lease(db, settings, monkeypat
     snapshots.refresh_city("Madrid")
 
     after = TrackedCity.objects.get(city="Madrid").last_requested_at
-    # If the beat refreshed the lease, every tracked city would renew itself
-    # forever and never leave the set.
     assert after == before
 
 

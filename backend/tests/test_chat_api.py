@@ -53,8 +53,6 @@ def test_post_without_csrf_token_is_rejected(db):
     )
 
     assert response.status_code == 403
-    # The envelope must match every other error, or the client needs a second
-    # error path just for this one case.
     assert response.json()["error"]["status"] == 403
 
 
@@ -103,8 +101,6 @@ def test_message_creates_conversation_and_returns_evidence(db, fake_answer):
     tool_calls = assistant_message["run"]["tool_calls"]
     assert tool_calls[0]["name"] == "calcular_estadistica"
     assert tool_calls[0]["result_count"] == 3
-    # Arguments and summary are exposed; nothing secret can reach them by design,
-    # because agent.py persists only the exception class name on failure.
     assert tool_calls[0]["arguments"]["city"] == "Madrid"
 
 

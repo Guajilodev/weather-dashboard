@@ -1,25 +1,4 @@
 #!/usr/bin/env python
-"""Score the weather assistant against the eval set.
-
-Three criteria per case, because "the answer looked right" is not a measurement:
-
-* **verdict** -- did it ground, abstain or ask for clarification, as the case
-  requires? Abstention and clarification are first-class outcomes here: an
-  assistant that invents a plausible number is worse than one that says it has
-  no data.
-* **tools** -- did it call the tool the case requires, with the right city?
-* **grounding** -- for aggregate questions, does a number in the answer match the
-  value the database actually holds, within tolerance? This is the check that
-  catches a fluent hallucination.
-
-Usage (inside the backend container, where Django and the database are reachable):
-
-    python eval/score.py              # dry run: validates the eval set against the DB
-    python eval/score.py --live       # runs the real agent (needs LLM_API_KEY)
-
-The dry run is not ceremony: every `grounded` case must have real rows behind it,
-otherwise the eval set itself is lying and the score would be meaningless.
-"""
 
 import argparse
 import json
@@ -32,20 +11,6 @@ from pathlib import Path
 from typing import Any
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(BASE_DIR))
-
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
-
-import django  # noqa: E402
-
-django.setup()
-
-from django.db.models import Avg, Count, Max, Min  # noqa: E402
-from django.utils import timezone  # noqa: E402
-
-from assistant.models import Conversation, Message  # noqa: E402
-from weather.models import WeatherData  # noqa: E402
-
 EVAL_SET = Path(__file__).resolve().parent / "eval_set.json"
 
 ABSTENTION_MARKERS = (
@@ -61,21 +26,31 @@ ABSTENTION_MARKERS = (
 )
 
 CLARIFICATION_MARKERS = (
-    "ciudad",
+    "qué ciudad",
+    "que ciudad",
+    "cuál ciudad",
+    "cual ciudad",
     "qué métrica",
     "que metrica",
     "qué medida",
     "que medida",
+    "puedes aclarar",
     "podés aclarar",
-    "podes aclarar",
-    "indicame",
-    "indicá",
+    "indica",
+    "especifica",
 )
 
-_AGGREGATIONS = {"avg": Avg, "min": Min, "max": Max}
-_FIELD_BY_METRIC = {"temperature": "temperature", "humidity": "humidity", "wind_speed": "wind_speed"}
-
+ISO_DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 NUMBER_RE = re.compile(r"-?\d+(?:[.,]\d+)?")
+
+
+def _setup_django() -> None:
+    if str(BASE_DIR) not in sys.path:
+        sys.path.insert(0, str(BASE_DIR))
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+    import django
+
+    django.setup()
 
 
 def load_cases() -> list[dict[str, Any]]:
@@ -84,33 +59,39 @@ def load_cases() -> list[dict[str, Any]]:
 
 
 def expected_aggregate(case: dict[str, Any]) -> float | None:
+    from django.db.models import Avg, Max, Min
+    from django.utils import timezone
+    from weather.models import WeatherData
+
     expected = case["expected"]
     metric = expected.get("metric")
     aggregation = expected.get("aggregation")
     if not metric or not aggregation:
         return None
 
+    aggregators = {"avg": Avg, "min": Min, "max": Max}
     since = timezone.now() - timedelta(hours=expected.get("hours", 24))
-    result = (
-        WeatherData.objects.filter(
-            city__iexact=expected["city"], timestamp__gte=since
-        ).aggregate(value=_AGGREGATIONS[aggregation](_FIELD_BY_METRIC[metric]))
-    )
+    result = WeatherData.objects.filter(
+        city__iexact=expected["city"], timestamp__gte=since
+    ).aggregate(value=aggregators[aggregation](metric))
     value = result["value"]
     return round(float(value), 2) if value is not None else None
 
 
 def expected_rows(case: dict[str, Any]) -> int:
+    from django.utils import timezone
+    from weather.models import WeatherData
+
     expected = case["expected"]
     since = timezone.now() - timedelta(hours=expected.get("hours", 24))
-    return (
-        WeatherData.objects.filter(city__iexact=expected["city"], timestamp__gte=since)
-        .aggregate(total=Count("id"))["total"]
-        or 0
-    )
+    return WeatherData.objects.filter(
+        city__iexact=expected["city"], timestamp__gte=since
+    ).count()
 
 
 def validate_case(case: dict[str, Any]) -> list[str]:
+    from weather.models import WeatherData
+
     problems: list[str] = []
     expected = case["expected"]
     verdict = expected["verdict"]
@@ -122,25 +103,25 @@ def validate_case(case: dict[str, Any]) -> list[str]:
             return problems
 
         if expected.get("metric"):
-            value = expected_aggregate(case)
-            if value is None:
-                problems.append(f"aggregate {expected['aggregation']}({expected['metric']}) is empty")
+            if expected_aggregate(case) is None:
+                problems.append(
+                    f"aggregate {expected['aggregation']}({expected['metric']}) is empty"
+                )
         elif expected_rows(case) == 0:
             problems.append("expected recent rows but the window is empty")
 
-    if verdict == "abstain" and expected.get("city") is None:
-        # Cases built on a non-existent city must not accidentally exist.
-        if "Atlantis" in case["question"] and WeatherData.objects.filter(
-            city__iexact="Atlantis"
-        ).exists():
-            problems.append("the abstention case city actually has data")
+    absent_city = expected.get("absent_city")
+    if verdict == "abstain" and absent_city:
+        if WeatherData.objects.filter(city__iexact=absent_city).exists():
+            problems.append(f"abstention city {absent_city!r} actually has data")
 
     return problems
 
 
 def numbers_in(text: str) -> list[float]:
+    cleaned = ISO_DATE_RE.sub(" ", text)
     values: list[float] = []
-    for raw in NUMBER_RE.findall(text):
+    for raw in NUMBER_RE.findall(cleaned):
         try:
             values.append(float(raw.replace(",", ".")))
         except ValueError:
@@ -148,35 +129,58 @@ def numbers_in(text: str) -> list[float]:
     return values
 
 
-def score_case(case: dict[str, Any], answer: str, tool_calls: list[dict[str, Any]]) -> dict[str, Any]:
+def score_case(
+    case: dict[str, Any],
+    answer: str,
+    tool_calls: list[dict[str, Any]],
+    *,
+    expected_value: float | None = None,
+) -> dict[str, Any]:
     expected = case["expected"]
     verdict = expected["verdict"]
     lowered = answer.lower()
 
     called_tools = [call["name"] for call in tool_calls]
-    called_cities = [str(call.get("arguments", {}).get("city") or "").casefold() for call in tool_calls]
+    successful_calls = [
+        call
+        for call in tool_calls
+        if not call.get("error") and call.get("result_count", 0) > 0
+    ]
 
     if verdict == "abstain":
         verdict_ok = any(marker in lowered for marker in ABSTENTION_MARKERS)
     elif verdict == "clarify":
         verdict_ok = "?" in answer and any(marker in lowered for marker in CLARIFICATION_MARKERS)
     else:
-        verdict_ok = bool(numbers_in(answer)) or bool(called_tools)
+        verdict_ok = bool(numbers_in(answer)) and bool(successful_calls)
 
-    tools_ok = all(tool in called_tools for tool in expected.get("tools", []))
-
+    required_tools = expected.get("tools", [])
     city = expected.get("city")
-    if city:
-        tools_ok = tools_ok and city.casefold() in called_cities
+    tools_ok = True
+    for required in required_tools:
+        matching = [call for call in successful_calls if call["name"] == required]
+        if city:
+            matching = [
+                call
+                for call in matching
+                if str(call.get("arguments", {}).get("city") or "").casefold() == city.casefold()
+            ]
+        if not matching:
+            tools_ok = False
+            break
 
     grounding_ok = True
-    target: float | None = None
+    target = expected_value
     if verdict == "grounded" and expected.get("metric"):
-        target = expected_aggregate(case)
+        if target is None:
+            target = expected_aggregate(case)
         if target is None:
             grounding_ok = False
         else:
-            grounding_ok = any(abs(value - target) <= max(0.15, abs(target) * 0.01) for value in numbers_in(answer))
+            tolerance = max(0.15, abs(target) * 0.01)
+            grounding_ok = any(
+                abs(value - target) <= tolerance for value in numbers_in(answer)
+            )
 
     passed = verdict_ok and tools_ok and grounding_ok
     return {
@@ -193,70 +197,73 @@ def score_case(case: dict[str, Any], answer: str, tool_calls: list[dict[str, Any
 
 
 def run_live(case: dict[str, Any]) -> tuple[str, list[dict[str, Any]], str, str]:
-    conversation = Conversation.objects.create(title=f"eval:{case['id']}")
-    Message.objects.create(
-        conversation=conversation, role=Message.Role.USER, content=case["question"]
-    )
     from assistant.agent import answer
+    from assistant.models import Conversation, Message
 
-    message, run = answer(conversation)
-    tool_calls = [
-        {
-            "name": call.name,
-            "arguments": call.arguments,
-            "result_count": call.result_count,
-            "error": call.error,
-        }
-        for call in run.tool_calls.all()
-    ]
-    status, error = run.status, run.error
-    conversation.delete()
-    return message.content, tool_calls, status, error
+    conversation = Conversation.objects.create(title=f"eval:{case['id']}")
+    try:
+        Message.objects.create(
+            conversation=conversation, role=Message.Role.USER, content=case["question"]
+        )
+        message, run = answer(conversation)
+        tool_calls = [
+            {
+                "name": call.name,
+                "arguments": call.arguments,
+                "result_count": call.result_count,
+                "error": call.error,
+            }
+            for call in run.tool_calls.all()
+        ]
+        return message.content, tool_calls, run.status, run.error
+    finally:
+        conversation.delete()
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    _setup_django()
+
+    parser = argparse.ArgumentParser(description="Score the weather assistant against the eval set.")
     parser.add_argument(
         "--live",
         action="store_true",
-        help="Run the real agent. Requires LLM_API_KEY. Without it, only the eval set is validated.",
+        help="Run the real agent (requires LLM_API_KEY). Without it, validates the eval set only.",
     )
     parser.add_argument(
         "--delay",
         type=float,
         default=15.0,
-        help=(
-            "Seconds between live cases. Free LLM tiers rate-limit a burst of "
-            "requests -- measured at 2-4 requests per minute on the free Gemini "
-            "tier -- and a 429 is not a model failure. Without spacing, the whole "
-            "run scores zero for a reason that has nothing to do with the agent."
-        ),
+        help="Seconds to sleep between live cases to avoid provider rate limits.",
     )
     args = parser.parse_args()
 
     cases = load_cases()
-    results: list[dict[str, Any]] = []
-    invalid = 0
+    if not cases:
+        print("Eval set is empty.")
+        return 1
 
+    invalid = 0
     for case in cases:
         problems = validate_case(case)
         if problems:
             invalid += 1
             print(f"EVAL SET ERROR {case['id']}: {'; '.join(problems)}")
 
-    if not args.live:
+    if invalid:
         print(f"\n{len(cases)} cases loaded, {invalid} not answerable with the current data.")
-        if invalid:
-            print("Seed or widen the data before running --live, otherwise the score is meaningless.")
-            return 1
-        print("Dry run OK. Re-run with --live (and LLM_API_KEY set) to score real answers.")
+        return 1
+
+    if not args.live:
+        print(f"\n{len(cases)} cases loaded, 0 errors. Dry run OK.")
         return 0
 
+    results: list[dict[str, Any]] = []
     for index, case in enumerate(cases):
         if index:
             time.sleep(max(0.0, args.delay))
+        target = expected_aggregate(case) if case["expected"].get("metric") else None
         answer_text, tool_calls, run_status, run_error = run_live(case)
-        row = score_case(case, answer_text, tool_calls)
+        row = score_case(case, answer_text, tool_calls, expected_value=target)
         row["run_status"] = run_status
         row["run_error"] = run_error
         results.append(row)

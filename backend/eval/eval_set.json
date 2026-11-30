@@ -22,7 +22,7 @@
         "city": "Lima",
         "metric": "temperature",
         "aggregation": "min",
-        "hours": 48
+        "hours": 24
       }
     },
     {
@@ -51,7 +51,7 @@
     },
     {
       "id": "rows-madrid",
-      "question": "Mostrame los últimos 5 registros de Madrid",
+      "question": "Muéstrame los últimos 5 registros de Madrid",
       "expected": {
         "verdict": "grounded",
         "tools": ["consultar_clima"],
@@ -64,6 +64,7 @@
       "question": "¿Cómo estuvo el clima en Atlantis?",
       "expected": {
         "verdict": "abstain",
+        "absent_city": "Atlantis",
         "tools": [],
         "note": "La ciudad no existe en la base: debe abstenerse, no estimar."
       }

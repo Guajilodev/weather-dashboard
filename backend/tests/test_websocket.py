@@ -29,10 +29,8 @@ def test_persisted_observation_is_pushed_to_clients(db):
     async def scenario():
         communicator = WebsocketCommunicator(application, "/ws/weather/", headers=ORIGIN)
         await communicator.connect()
-        await communicator.receive_json_from(timeout=5)  # welcome
+        await communicator.receive_json_from(timeout=5)
 
-        # Writing a row is a synchronous, DB-bound operation; it runs in a worker
-        # thread, and the fan-out reaches this consumer through the channel layer.
         await sync_to_async(persist_observation)(
             "Madrid", temperature=Decimal("19.50"), humidity=52, wind_speed=Decimal("2.75")
         )
@@ -73,8 +71,6 @@ def test_foreign_origin_is_rejected(db):
             await communicator.disconnect()
         return connected
 
-    # Cross-site WebSocket hijacking is the reason this validator exists; without
-    # it any third-party page could subscribe to the live feed.
     assert async_to_sync(scenario)() is False
 
 

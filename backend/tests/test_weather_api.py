@@ -17,8 +17,6 @@ def test_list_is_paginated_and_next_link_keeps_filters(client, madrid_rows):
     assert response.status_code == 200
     payload = response.json()
 
-    # `count` is what AntD Table consumes as `total`: it must be the full match
-    # count, not the size of the page.
     assert payload["count"] == 45
     assert len(payload["results"]) == 20
     assert payload["previous"] is None
@@ -29,7 +27,6 @@ def test_list_is_paginated_and_next_link_keeps_filters(client, madrid_rows):
 def test_list_returns_floats_and_utc_timestamps(client, madrid_rows):
     row = client.get(LIST_URL, {"page_size": 1}).json()["results"][0]
 
-    # A Decimal serialised as a string would break the chart's arithmetic.
     assert isinstance(row["temperature"], float)
     assert isinstance(row["wind_speed"], float)
     assert row["timestamp"].endswith("Z")
@@ -104,7 +101,6 @@ def test_dashboard_data_returns_both_cities_with_stats(client, two_cities):
     assert [item["city"] for item in payload["cities"]] == ["Madrid", "Lima"]
     for item in payload["cities"]:
         assert item["status"] == "ok"
-        # No provider key in tests, so the answer must be an honest fallback.
         assert item["current"]["source"] == "db_fallback"
         assert item["stats"]["samples"] == 6
 
@@ -115,8 +111,6 @@ def test_dashboard_data_returns_both_cities_with_stats(client, two_cities):
 def test_dashboard_series_is_downsampled_not_raw(client, two_cities):
     payload = client.get(DASHBOARD_URL, {"cities": "Madrid,Lima"}).json()
 
-    # The series is a per-bucket summary for both cities, not the raw rows: the
-    # bound below is 400 points in total and each point carries the aggregates.
     assert payload["bucket_seconds"] >= 30
     assert len(payload["series"]) <= 2 * 200
     assert {"timestamp", "city", "temperature", "humidity", "wind_speed"} <= set(
@@ -163,7 +157,6 @@ def test_csv_export_has_headers_and_quotes_formula_cells(client, db):
     body = b"".join(response.streaming_content).decode()
     lines = body.strip().splitlines()
     assert lines[0] == "id,city,temperature,humidity,wind_speed,timestamp"
-    # A leading = would be executed by a spreadsheet.
     assert "'=cmd|calc" in body
 
 
