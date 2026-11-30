@@ -271,15 +271,17 @@ body {
   min-height: 0;
 }
 
-.floating-chat-window-expanded .chat-layout-embedded {
-  flex-direction: row;
-  align-items: stretch;
-}
+@media (min-width: 768px) {
+  .floating-chat-window-expanded .chat-layout-embedded {
+    flex-direction: row;
+    align-items: stretch;
+  }
 
-.floating-chat-window-expanded .chat-layout-embedded .chat-sidebar {
-  flex: 0 0 215px;
-  width: 215px;
-  overflow-y: auto;
+  .floating-chat-window-expanded .chat-layout-embedded .chat-sidebar {
+    flex: 0 0 215px;
+    width: 215px;
+    overflow-y: auto;
+  }
 }
 
 /* Dependency chips wrap instead of overflowing on narrow screens. */

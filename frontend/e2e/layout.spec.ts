@@ -74,6 +74,11 @@ test("mobile: floating chat opens without blocking or overflowing and map is vis
   expect(box).toBeTruthy();
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(MOBILE.width + 1);
+
+  await page.getByRole("button", { name: /Ampliar/i }).click();
+  const mainBox = await chatWindow.locator(".chat-main").boundingBox();
+  expect(mainBox).toBeTruthy();
+  expect(mainBox!.width).toBeGreaterThanOrEqual(260);
 });
 
 test("desktop: full dashboard capture", async ({ page }) => {

@@ -160,7 +160,7 @@ export default function CityMap({
         fillColor: "#ffffff",
         fillOpacity: 0.95,
       });
-      marker.bindTooltip(item.city, { direction: "top", offset: [0, -6] });
+      marker.bindTooltip(escapeHtml(item.city), { direction: "top", offset: [0, -6] });
       marker.on("click", () => handleCityClick(item.city));
       marker.addTo(group);
     }
