@@ -205,6 +205,18 @@ export function buildForecast(
   return { rows, series };
 }
 
+/**
+ * Rows where the given city has a value, in chronological order. Forecast grids
+ * are anchored to each city's local date, so the merged grid interleaves nulls
+ * that are not real gaps; each forecast line must render on its own rows.
+ */
+export function contiguousRows(
+  rows: readonly TimeRow[],
+  city: string,
+): readonly TimeRow[] {
+  return rows.filter((row) => row[city] !== null && row[city] !== undefined);
+}
+
 export function dotsVisible(series: ChartSeries): boolean {
   return series.points > 0 && series.points <= DOTS_POINT_LIMIT;
 }

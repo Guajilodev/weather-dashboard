@@ -4,11 +4,10 @@ import type { DashboardData, ObservationSource } from "../src/lib/types";
 
 function collectConsoleErrors(page: Page): string[] {
   const errors: string[] = [];
-  // Ruido conocido de terceros (antd usa findDOMNode bajo StrictMode); el
-  // collector debe quedar estricto para errores de nuestra app.
   // Ruido conocido de terceros: antd usa findDOMNode bajo StrictMode; y bajo
   // StrictMode el doble-mount cierra el handshake WebSocket — Firefox lo loguea
-  // como error aunque el hook reconecta por diseño.
+  // como error aunque el hook reconecta por diseño. El collector debe quedar
+  // estricto para errores de nuestra app.
   const IGNORED = /findDOMNode|can\u2019t establish a connection to the server at ws:|interrupted while the page was loading/;
   page.on("console", (message) => {
     if (message.type() === "error" && !IGNORED.test(message.text())) {
@@ -157,4 +156,25 @@ test("keeps the city pair in the URL so a reload shows the same comparison", asy
   await page.reload();
   await expect(page.getByText("Lima").first()).toBeVisible();
   expect(new URL(page.url()).searchParams.get("cities")).toBe("Madrid,Lima");
+});
+
+test("the Pronóstico view draws one contiguous line per city with a forecast", async ({
+  page,
+}) => {
+  const dashboard = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/dashboard-data/" && response.ok(),
+  );
+  await page.goto("/");
+  const payload = (await (await dashboard).json()) as DashboardData;
+  const drawable = payload.cities.filter((city) => city.forecast.length > 1).length;
+  expect(drawable).toBeGreaterThan(0);
+
+  await page.getByText("Pronóstico", { exact: true }).click();
+  const curves = page.locator(".recharts-line-curve");
+  await expect(curves).toHaveCount(drawable);
+  for (const curve of await curves.all()) {
+    const d = (await curve.getAttribute("d")) ?? "";
+    // Monotone curves chain cubic/quadratic segments; one lone point never renders.
+    expect(d.match(/[CLSQ]/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+  }
 });

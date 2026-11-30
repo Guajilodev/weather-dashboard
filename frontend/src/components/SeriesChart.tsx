@@ -22,6 +22,7 @@ import {
   buildForecast,
   chartSubtitle,
   CHART_VIEWS,
+  contiguousRows,
   dotsVisible,
   estimatedKey,
   evolutionTooltipLines,
@@ -281,6 +282,7 @@ export default function SeriesChart({ cities, data, loading, onAskChart }: Props
                       key={item.city}
                       type="monotone"
                       dataKey={item.city}
+                      data={view === "forecast" ? contiguousRows(time.rows, item.city) : undefined}
                       name={item.city}
                       stroke={colorFor(index)}
                       strokeWidth={2.2}

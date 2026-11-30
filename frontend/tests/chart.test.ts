@@ -10,6 +10,7 @@ import {
   buildForecast,
   chartSubtitle,
   CHART_VIEWS,
+  contiguousRows,
   dotsVisible,
   DOTS_POINT_LIMIT,
   estimatedKey,
@@ -335,6 +336,26 @@ describe("Pronóstico per city", () => {
       { city: "Lima", value: "27,0°C", note: "lluvia 12%" },
     ]);
     expect(forecastTooltipLines(undefined, built.series, "temperature")).toEqual([]);
+  });
+
+  it("keeps each city's line contiguous when forecast grids are out of phase", () => {
+    // Open-Meteo anchors each city's slots to its own local date, so the shared
+    // grid alternates value/null per city; rendering must not rely on it.
+    const phaseCities = [
+      dashboardCity("Buenos Aires", {
+        forecast: [forecastPoint(0, 18, 26, "Despejado"), forecastPoint(180, 20, 22, "Despejado")],
+      }),
+      dashboardCity("Madrid", {
+        forecast: [forecastPoint(60, 10, 92, "Nublado"), forecastPoint(240, 12, 88, "Nublado")],
+      }),
+    ];
+    const merged = buildForecast(phaseCities, ["Buenos Aires", "Madrid"], "temperature");
+    expect(merged.rows.map((row) => row["Buenos Aires"])).toEqual([18, null, 20, null]);
+    expect(merged.rows.map((row) => row["Madrid"])).toEqual([null, 10, null, 12]);
+    expect(contiguousRows(merged.rows, "Buenos Aires").map((row) => row["Buenos Aires"])).toEqual([
+      18, 20,
+    ]);
+    expect(contiguousRows(merged.rows, "Madrid").map((row) => row["Madrid"])).toEqual([10, 12]);
   });
 
   it("is empty when the provider returned no forecast", () => {
