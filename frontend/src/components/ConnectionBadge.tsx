@@ -7,25 +7,20 @@ const COPY: Record<SocketStatus, { status: NonNullable<BadgeProps["status"]>; te
   connected: {
     status: "success",
     text: "Conectado",
-    hint: "Canal /ws/weather/ abierto: cards y gráfico se actualizan con cada observación.",
+    hint: "Actualizaciones en tiempo real activas.",
   },
   connecting: {
     status: "processing",
     text: "Conectando…",
-    hint: "Abriendo el canal /ws/weather/.",
+    hint: "Estableciendo conexión en tiempo real.",
   },
   reconnecting: {
     status: "warning",
     text: "Reconectando…",
-    hint: "El canal cayó y se reintenta con backoff. Mientras tanto el dashboard sigue refrescando por REST.",
+    hint: "Conexión interrumpida; reintentando.",
   },
 };
 
-/**
- * Live-feed chip. It reports the socket, not the page: when it says
- * "Reconectando…" the dashboard still works, because REST polling is the safety
- * net. The tooltip says so instead of hiding it.
- */
 export default function ConnectionBadge({ status }: { status: SocketStatus }) {
   const item = COPY[status];
   return (

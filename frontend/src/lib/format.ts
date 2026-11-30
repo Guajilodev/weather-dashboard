@@ -2,11 +2,6 @@ import dayjs from "dayjs";
 
 import type { Metric } from "./types";
 
-/**
- * Display formatting. Copy is Rioplatense Spanish; the code stays English.
- * Timestamps go through dayjs so they follow the browser locale set in main.tsx.
- */
-
 export const METRIC_LABELS: Record<Metric, string> = {
   temperature: "Temperatura",
   humidity: "Humedad",
@@ -19,7 +14,6 @@ export const METRIC_UNITS: Record<Metric, string> = {
   wind_speed: "m/s",
 };
 
-/** Decimals per metric: the API sends 2, the screen needs fewer. */
 const METRIC_PRECISION: Record<Metric, number> = {
   temperature: 1,
   humidity: 0,
@@ -28,7 +22,6 @@ const METRIC_PRECISION: Record<Metric, number> = {
 
 export const DATE_PARAM_FORMAT = "YYYY-MM-DD";
 
-/** City names carry accents ("Bogotá"); typed searches usually do not. */
 export function foldAccents(value: string): string {
   return value
     .normalize("NFD")
@@ -37,14 +30,6 @@ export function foldAccents(value: string): string {
     .trim();
 }
 
-/**
- * Locale-aware fixed-point number.
- *
- * `toFixed()` always emits a dot, which in a Spanish UI reads as a thousands
- * separator: "1.500" looks like fifteen hundred and "20.5" looks like twenty
- * thousand five hundred. The browser has the right rules already; use them
- * instead of hand-rolling a replace.
- */
 export function formatNumber(
   value: number | null | undefined,
   precision: number,
@@ -52,7 +37,7 @@ export function formatNumber(
   if (value === null || value === undefined || Number.isNaN(value)) {
     return "—";
   }
-  return value.toLocaleString("es-AR", {
+  return value.toLocaleString("es-ES", {
     minimumFractionDigits: precision,
     maximumFractionDigits: precision,
   });
@@ -75,7 +60,6 @@ export function formatClock(value: string | number): string {
   return moment.isValid() ? moment.format("HH:mm") : "—";
 }
 
-/** Age in seconds written the way a person says it. */
 export function formatAge(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || Number.isNaN(seconds)) {
     return "—";

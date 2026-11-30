@@ -9,8 +9,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Button, Card, Empty, Segmented, Skeleton, Space, Tooltip as AntTooltip, Typography } from "antd";
-import { InfoCircleOutlined, MessageOutlined } from "@ant-design/icons";
+import { Button, Card, Empty, Segmented, Skeleton, Space, Typography } from "antd";
+import { MessageOutlined } from "@ant-design/icons";
 
 import { formatClock, formatDateTime, formatMetric, METRIC_LABELS, METRIC_UNITS } from "../lib/format";
 import { CITY_PALETTE } from "../lib/geo";
@@ -60,22 +60,13 @@ export default function SeriesChart({ cities, data, loading, onAskChart }: Props
 
   const unit = METRIC_UNITS[metric];
   const subtitle = data
-    ? `${data.window_hours} h · buckets de ${data.bucket_seconds} s`
-    : "Ventana de series del backend";
+    ? `Últimas ${data.window_hours} h · intervalos de ${data.bucket_seconds} s · unidad: ${unit}`
+    : `Unidad: ${unit}`;
 
   return (
     <Card
       size="small"
-      title={
-        <Space size={6}>
-          <Text strong>Comparación en el tiempo</Text>
-          <AntTooltip title={`Valores promedio por bucket. La fuente es /api/dashboard-data/, que ya baja la serie muestreada.${data?.generated_at ? ` Última carga: ${formatDateTime(data.generated_at)}.` : ""}`}>
-            <Text type="secondary">
-              <InfoCircleOutlined />
-            </Text>
-          </AntTooltip>
-        </Space>
-      }
+      title={<Text strong>Comparación en el tiempo</Text>}
       extra={
         <Space size={8} wrap>
           <Segmented<Metric>
@@ -97,7 +88,7 @@ export default function SeriesChart({ cities, data, loading, onAskChart }: Props
       }
     >
       <Text type="secondary" style={{ fontSize: 12 }}>
-        {subtitle} · unidad: {unit}
+        {subtitle}
       </Text>
 
       {loading && <Skeleton active paragraph={{ rows: 5 }} style={{ marginTop: 12 }} />}
@@ -106,7 +97,7 @@ export default function SeriesChart({ cities, data, loading, onAskChart }: Props
         <Empty
           style={{ marginTop: 24 }}
           image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description="Sin puntos en la ventana para estas ciudades"
+          description="Sin datos en este período para las ciudades seleccionadas"
         />
       )}
 
@@ -159,13 +150,6 @@ export default function SeriesChart({ cities, data, loading, onAskChart }: Props
             </LineChart>
           </ResponsiveContainer>
         </div>
-      )}
-
-      {!loading && rows.length > 0 && (
-        <Text type="secondary" style={{ fontSize: 12 }}>
-          Cada línea es una ciudad; los huecos son buckets sin observaciones, no
-          lecturas en cero.
-        </Text>
       )}
     </Card>
   );

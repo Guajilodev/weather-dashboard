@@ -1,19 +1,7 @@
-/**
- * Wire types for the weather API.
- *
- * These mirror the backend responses exactly (backend/weather/views.py,
- * weather/queries.py, weather/services/snapshots.py and weather/services/
- * realtime.py). The backend is the only place a shape is decided, so a change
- * there needs exactly one matching edit here.
- */
-
-/** Where a snapshot came from. See snapshots.SOURCE_* on the backend. */
 export type ObservationSource = "live" | "cache" | "db_fallback";
 
-/** Comparable measures exposed by every endpoint and the WebSocket. */
 export type Metric = "temperature" | "humidity" | "wind_speed";
 
-/** One observation. Same object on /api/dashboard-data/, /api/weather/ and WS. */
 export interface Observation {
   city: string;
   temperature: number;
@@ -24,7 +12,6 @@ export interface Observation {
   source: ObservationSource;
 }
 
-/** Aggregates for the chart window. Absent when the window holds no rows. */
 export interface CityStats {
   samples: number;
   min_temperature: number | null;
@@ -50,7 +37,6 @@ export interface DashboardCity {
   coordinates?: CityCoordinates | null;
 }
 
-/** Flat, downsampled series point: one row per (city, bucket). */
 export interface SeriesPoint {
   timestamp: string;
   city: string;
@@ -64,7 +50,6 @@ export interface DashboardData {
   window_hours: number;
   bucket_seconds: number;
   refresh_interval_seconds: number;
-  /** False means nobody set an API key, which is not the same as an outage. */
   provider_configured: boolean;
   degraded: boolean;
   cities: DashboardCity[];
@@ -97,7 +82,6 @@ export interface WeatherRecord {
   timestamp: string;
 }
 
-/** DRF's paginated envelope. `count` is AntD Table's `total`. */
 export interface WeatherPage {
   count: number;
   next: string | null;
@@ -129,7 +113,6 @@ export interface HealthDeps {
   }>;
 }
 
-/** Frames served on /ws/weather/. */
 export type WeatherSocketEvent =
   | { event: "welcome"; group: string }
   | { event: "pong" }

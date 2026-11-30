@@ -74,7 +74,7 @@ export default function FloatingChat({
   const contextLabel =
     selectedCities.length > 0
       ? selectedCities.join(" · ")
-      : "Tools tipadas · LiteLLM";
+      : "Consultas climáticas";
 
   const shortcutLabel = isMacPlatform() ? "⌘K" : "Ctrl+K";
 

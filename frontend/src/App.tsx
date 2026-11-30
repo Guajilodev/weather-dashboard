@@ -93,11 +93,11 @@ export default function App({ isDark = true, onToggleTheme }: AppProps) {
 
   const handleAskChart = useCallback(
     (metricLabel: string) => {
-      const pairLabel =
-        selected.length >= 2
-          ? `${selected[0]} y ${selected[1]}`
+      const cityList =
+        selected.length > 1
+          ? `${selected.slice(0, -1).join(", ")} y ${selected[selected.length - 1]}`
           : selected[0] ?? "las ciudades seleccionadas";
-      openChatWithPrompt(`Compara la evolución de ${metricLabel} entre ${pairLabel} en las últimas 24 horas`);
+      openChatWithPrompt(`Compara la evolución de ${metricLabel} entre ${cityList} en las últimas 24 horas`);
     },
     [openChatWithPrompt, selected],
   );
@@ -216,7 +216,7 @@ export default function App({ isDark = true, onToggleTheme }: AppProps) {
             <Alert
               type="error"
               showIcon
-              message="No se pudieron cargar los datos del dashboard"
+              message="No se pudieron cargar los datos del clima"
               description={errorMessage(dashboard.error)}
               action={
                 <Button size="small" onClick={() => void dashboard.refetch()}>
@@ -230,11 +230,11 @@ export default function App({ isDark = true, onToggleTheme }: AppProps) {
             <Alert
               type="warning"
               showIcon
-              message="Modo degradado: se sirve el histórico de la base"
+              message="Mostrando datos guardados"
               description={
                 providerConfigured
-                  ? "Al menos una ciudad respondió desde PostgreSQL porque el proveedor no devolvió datos en el último intento."
-                  : "No hay OPENWEATHER_API_KEY configurada, así que el sistema nunca consulta al proveedor y sirve el histórico de PostgreSQL. No es una caída: es la configuración actual."
+                  ? "No se pudo actualizar al menos una ciudad en vivo; se muestran los últimos datos guardados."
+                  : "La consulta en vivo no está configurada; se muestran los datos guardados."
               }
             />
           )}
@@ -269,15 +269,7 @@ export default function App({ isDark = true, onToggleTheme }: AppProps) {
             onAskChart={handleAskChart}
           />
 
-          <Card
-            size="small"
-            title="Histórico (WeatherData)"
-            extra={
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                Paginación del backend
-              </Text>
-            }
-          >
+          <Card size="small" title="Historial de mediciones">
             <WeatherTable cities={knownCities} />
           </Card>
         </Space>
@@ -286,8 +278,8 @@ export default function App({ isDark = true, onToggleTheme }: AppProps) {
       <Footer className="app-footer">
         <Text type="secondary" style={{ fontSize: 12 }}>
           {data
-            ? `Datos de ${selected.join(" y ") || "—"} · ventana ${data.window_hours} h · última carga ${formatDateTime(data.generated_at)} · refresco cada ${data.refresh_interval_seconds}s`
-            : "Cargando datos del dashboard…"}
+            ? `Última actualización: ${formatDateTime(data.generated_at)} · Ventana de ${data.window_hours} h · Refresco cada ${data.refresh_interval_seconds} s`
+            : "Cargando datos…"}
         </Text>
       </Footer>
 

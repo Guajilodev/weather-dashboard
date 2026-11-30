@@ -33,8 +33,7 @@ function EmptyCard({ city, onRetry }: { city: string; onRetry: () => void }) {
           <Space direction="vertical" size={2}>
             <Text>Sin datos para {city}</Text>
             <Text type="secondary" style={{ fontSize: 12 }}>
-              El job de refresco ya la está observando; la primera lectura tarda
-              unos segundos.
+              Consultando datos; la primera lectura tardará unos segundos.
             </Text>
           </Space>
         }
@@ -65,9 +64,9 @@ export default function CityCards({
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={
                 <Space direction="vertical" size={2}>
-                  <Text>El backend no reporta ciudades todavía</Text>
+                  <Text>No hay ciudades disponibles todavía</Text>
                   <Text type="secondary" style={{ fontSize: 12 }}>
-                    Todavía no hay filas en WeatherData ni ciudades observadas.
+                    Aún no hay mediciones registradas.
                   </Text>
                 </Space>
               }
@@ -168,7 +167,7 @@ export default function CityCards({
                       style={{ paddingInline: 4, height: "auto", fontSize: 12 }}
                       onClick={() => onAskCity(item.city)}
                     >
-                      Preguntar al agente
+                      Preguntar al asistente
                     </Button>
                   )}
                 </div>

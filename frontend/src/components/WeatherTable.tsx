@@ -13,21 +13,12 @@ import type { WeatherRecord } from "../lib/types";
 const { Text } = Typography;
 
 interface Props {
-  /** Cities offered by the filter, from /api/cities/. */
   cities: string[];
 }
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
-/** The backend caps page_size at 100; asking for more is a 400. */
 const DEFAULT_PAGE_SIZE = 20;
 
-/**
- * WeatherData history with server-side pagination and a city filter (S3, S7).
- *
- * The table never holds the whole history: DRF's `count` is the total, and every
- * page change is another request. `keepPreviousData` in the hook is what stops
- * the rows from disappearing while the next page travels.
- */
 export default function WeatherTable({ cities }: Props) {
   const [city, setCity] = useState<string | null>(null);
   const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
@@ -42,8 +33,6 @@ export default function WeatherTable({ cities }: Props) {
 
   const history = useWeatherHistory(filters);
 
-  // Same filters, but as a plain link: the export is a streaming attachment, so
-  // it must be a navigation, not a fetch that rebuilds a blob in memory.
   const exportUrl = useMemo(() => {
     const params = new URLSearchParams();
     if (filters.city) {
@@ -92,7 +81,7 @@ export default function WeatherTable({ cities }: Props) {
         render: (value: number) => formatMetric(value, "wind_speed"),
       },
       {
-        title: "Timestamp",
+        title: "Fecha y hora",
         dataIndex: "timestamp",
         render: (value: string) => formatDateTime(value),
       },
@@ -176,9 +165,6 @@ export default function WeatherTable({ cities }: Props) {
         size="small"
         columns={columns}
         dataSource={history.data?.results ?? []}
-        // Spinner on first load and while a new page travels (the rows on screen
-        // are placeholder data during that window). A background refetch pushed by
-        // the WebSocket must not flash a spinner over rows the user is reading.
         loading={history.isPending || (history.isFetching && history.isPlaceholderData)}
         onChange={handleChange}
         scroll={{ x: 760 }}

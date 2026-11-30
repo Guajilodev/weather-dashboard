@@ -16,16 +16,6 @@ import {
 } from "../src/components/chat/toolArgs";
 import type { ChatRunStatus } from "../src/hooks/useChat";
 
-/**
- * The copy and the allowlist behind the run indicator and the tool panel (S13), and the
- * secrecy rule that goes with them (S10: "sin filtrar secrets").
- *
- * `run.status` is the only thing telling a reader that the assistant declined on purpose
- * rather than answered, so every value must have its own words. And `arguments` /
- * `result_summary` are JSON the model and the tools produced: the panel reads a fixed
- * allowlist so nothing that looks like a credential can be printed by accident.
- */
-
 const STATUSES: ChatRunStatus[] = [
   "ok",
   "no_data",
@@ -138,8 +128,6 @@ describe("tool argument allowlist", () => {
   });
 
   it("keeps numbers, because a limit is a legitimate filter", () => {
-    // `limit` is not part of the two declared tools, so it stays out of the panel:
-    // the allowlist is the rule, not the presence of a scalar.
     expect(describeToolArguments({ limit: 5 })).toEqual([]);
   });
 
@@ -176,8 +164,8 @@ describe("tool result summary", () => {
   });
 
   it("counts rows with the Spanish plural", () => {
-    expect(describeRowCount(0)).toBe("0 filas");
-    expect(describeRowCount(1)).toBe("1 fila");
-    expect(describeRowCount(30)).toBe("30 filas");
+    expect(describeRowCount(0)).toBe("0 registros");
+    expect(describeRowCount(1)).toBe("1 registro");
+    expect(describeRowCount(30)).toBe("30 registros");
   });
 });

@@ -26,9 +26,6 @@ const SUGGESTED_PROMPTS = [
   "¿Cómo estuvo el clima en Atlantis?",
 ];
 
-const ABSTENTION_HINT =
-  "Atlantis no tiene filas guardadas: ese caso muestra al agente abstenerse en lugar de inventar datos.";
-
 export interface PendingChatPrompt {
   id: number;
   text: string;
@@ -198,8 +195,8 @@ export default function ChatPanel({
             type="error"
             showIcon
             closable
-            message="El mensaje no se pudo enviar"
-            description={`${chat.sendError} Tu texto sigue en el cuadro de escritura; inténtalo de nuevo.`}
+            message="No se pudo enviar el mensaje"
+            description={chat.sendError}
             onClose={chat.clearSendError}
             action={
               <Button size="small" onClick={() => void submit()}>
@@ -255,9 +252,6 @@ export default function ChatPanel({
                     {prompt}
                   </Button>
                 ))}
-                <Text type="secondary" style={{ fontSize: 11 }}>
-                  {ABSTENTION_HINT}
-                </Text>
               </Space>
             </Empty>
           )}
@@ -276,8 +270,7 @@ export default function ChatPanel({
                   <RunChip running status={null} />
                 </div>
                 <Text type="secondary" style={{ fontSize: 11 }}>
-                  Consultando las tools y PostgreSQL; el resultado queda registrado en el
-                  run, incluido el de abstenerse.
+                  Consultando datos del clima…
                 </Text>
               </div>
             </div>
@@ -299,15 +292,7 @@ export default function ChatPanel({
   }
 
   return (
-    <Card
-      size="small"
-      title="Asistente del clima"
-      extra={
-        <Text type="secondary" style={{ fontSize: 12 }}>
-          Tools tipadas · LiteLLM
-        </Text>
-      }
-    >
+    <Card size="small" title="Asistente del clima">
       {body}
     </Card>
   );

@@ -201,7 +201,7 @@ export default function CityMap({
       {!loading && !hasPins && (
         <Empty
           image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description="Todavía no hay coordenadas disponibles para las ciudades."
+          description="Sin coordenadas disponibles."
         />
       )}
 

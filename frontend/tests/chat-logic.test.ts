@@ -12,15 +12,6 @@ import {
 import { CONVERSATIONS_KEY, conversationKey } from "../src/hooks/useConversations";
 import { assistantTurn, detailFixture, userTurn } from "./fixtures";
 
-/**
- * Optimistic append plus reconciliation, and the draft rules the composer shows.
- *
- * These are the two places the chat can lie to a reader: a message shown twice (or
- * dropped after a failure) misrepresents what was sent, and a counter that disagrees
- * with the backend's 2000-character cap loses the text to a 400. Both are asserted on
- * the public functions, against the wire shapes in ./fixtures.
- */
-
 describe("reconciling a turn", () => {
   it("gives the optimistic copy no server id", () => {
     const pending = pendingUserMessage("  hola  ");
@@ -100,7 +91,6 @@ describe("reconciling a turn", () => {
     const { messages } = detailFixture();
     const merged = mergeMessages([pendingUserMessage(messages[0].content)], messages);
     expect(merged.map((message) => message.id)).toEqual(messages.map((message) => message.id));
-    // What a reload would return must match, so no duplicate appears after refetch.
     expect(mergeMessages(merged, messages).map((message) => message.id)).toEqual(
       messages.map((message) => message.id),
     );
@@ -138,8 +128,6 @@ describe("cache keys", () => {
   });
 
   it("keeps a history slot out of the list prefix", () => {
-    // invalidateQueries matches by prefix: nesting the detail under the list key would
-    // mark every open history stale each time the sidebar refreshes.
     expect(conversationKey(3).slice(0, CONVERSATIONS_KEY.length)).not.toEqual(CONVERSATIONS_KEY);
   });
 });

@@ -11,18 +11,6 @@ import {
 } from "../src/hooks/useConversations";
 import { conversations, detailFixture } from "./fixtures";
 
-/**
- * Deleting a conversation (S12's write half).
- *
- * Two failure modes are worth pinning. The first is a dead id on screen: if the panel
- * kept pointing at the row that was just removed, the history query would 404 and the
- * person would see an error instead of the next conversation. The second is cache
- * hygiene: a deleted conversation's turns must not stay readable under their old key,
- * while the list refresh must not disturb the conversation being read.
- */
-
-// The node environment has no document, and api.ts reads the CSRF cookie from it: stubbing
-// it here is what proves DELETE reuses request()'s token rule instead of skipping it.
 beforeEach(() => {
   vi.stubGlobal("document", { cookie: "csrftoken=tok123" });
 });
@@ -68,7 +56,6 @@ describe("delete mutation", () => {
     expect(client.getQueryData(conversationKey(3))).toBeUndefined();
     expect(client.getQueryData(conversationKey(2))).toBeDefined();
     expect(client.getQueryState(CONVERSATIONS_KEY)?.isInvalidated).toBe(true);
-    // A deleted conversation cannot be reopened from a stale cache entry.
     expect(client.getQueryState(conversationKey(3))).toBeUndefined();
   });
 

@@ -21,16 +21,6 @@ import {
   userTurn,
 } from "./fixtures";
 
-/**
- * What actually reaches the DOM (S13).
- *
- * There is no browser in this environment, so the check is react-dom/server: it proves
- * the components render, in what order, and with which words, and it caught the two
- * markup bugs this suite now pins — a collapsed tool panel that dropped its evidence
- * from the DOM, and suggestion buttons that would have clipped a long prompt at 360px.
- * It cannot prove layout or interaction, and does not claim to.
- */
-
 const html = (node: ReturnType<typeof h>) => renderToStaticMarkup(node);
 const text = (node: ReturnType<typeof h>) =>
   html(node)
@@ -38,7 +28,6 @@ const text = (node: ReturnType<typeof h>) =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** One tool call, so an `ok` run is genuinely grounded in rows. */
 const groundedTool = {
   name: "calcular_estadistica",
   arguments: { city: "Madrid", metric: "temperature" },
@@ -64,8 +53,6 @@ describe("run indicator in the message", () => {
       expect(body, status).toContain(copy.label);
       expect(body, status).toContain("gemini/gemini-2.0-flash");
       expect(body, status).toContain("1,4 s");
-      // A green chip needs no essay under every answer; a refusal or a failure does,
-      // otherwise S10's abstention reads as a normal reply.
       if (status === "ok") {
         expect(body, status).not.toContain(copy.hint);
       } else {
@@ -85,10 +72,8 @@ describe("run indicator in the message", () => {
 
   it("does not claim data when the run called no tool", () => {
     const body = text(h(MessageBubble, { message: assistantTurn("2 + 2 son 4.", run("ok", { tool_calls: [] })) }));
-    // A green "respondió con datos" above "no llamó ninguna tool" contradicts
-    // itself; the chip has to follow the evidence, not the status code.
-    expect(body).toContain("Respondió sin consultar datos");
-    expect(body).not.toContain("Respondió con datos");
+    expect(body).toContain("Respuesta general");
+    expect(body).not.toContain("Con datos");
     expect(html(h(MessageBubble, { message: assistantTurn("x", run("ok", { tool_calls: [] })) }))).not.toMatch(
       /ant-tag-green/,
     );
@@ -97,7 +82,7 @@ describe("run indicator in the message", () => {
   it("shows the actionable hint and the error code for not_configured", () => {
     const message = detailFixture().messages[1];
     const body = text(h(MessageBubble, { message }));
-    expect(body).toContain("Agente sin configurar");
+    expect(body).toContain("Sin configurar");
     expect(body).toContain("LLM_MODEL");
     expect(body).toContain("LLM_API_KEY");
     expect(body).toContain("missing_api_key");
@@ -105,18 +90,18 @@ describe("run indicator in the message", () => {
     expect(body).toContain(message.content);
   });
 
-  it("says so when a run called no tools", () => {
-    const body = text(h(MessageBubble, { message: detailFixture().messages[1] }));
-    expect(body).toContain("Este run no llamó ninguna tool.");
-    expect(body).not.toContain("herramientas");
+  it("omits the tool panel when a run called no tools", () => {
+    const markup = html(h(MessageBubble, { message: detailFixture().messages[1] }));
+    expect(markup).not.toContain("ant-collapse");
+    expect(markup).not.toContain("consultas");
   });
 
   it("labels an abstention instead of leaving it implicit", () => {
     expect(text(h(MessageBubble, { message: assistantTurn("No tengo datos", run("no_data")) }))).toContain(
-      "Se abstuvo (sin datos)",
+      "Sin datos",
     );
     expect(text(h(MessageBubble, { message: assistantTurn("¿Qué ciudad?", run("clarification")) }))).toContain(
-      "Pidió aclaración",
+      "Falta información",
     );
   });
 
@@ -145,15 +130,15 @@ describe("tool disclosure", () => {
         })),
       }),
     );
-    expect(body).toContain("2 herramientas");
+    expect(body).toContain("2 consultas");
     expect(body).toContain("consultar_clima");
     expect(body).toContain("calcular_estadistica");
     expect(body).toContain("Ciudad: Madrid");
     expect(body).toContain("Métrica: Temperatura");
     expect(body).toContain("Agregación: promedio");
     expect(body).toContain("Desde: 2026-11-24");
-    expect(body).toContain("288 filas");
-    expect(body).toContain("Valor calculado: 21,43 °C");
+    expect(body).toContain("288 registros");
+    expect(body).toContain("Resultado: 21,43 °C");
     expect(body).toContain("40 ms");
     expect(body).toContain("12 ms");
   });
@@ -182,7 +167,7 @@ describe("tool disclosure", () => {
     expect(body).not.toContain("t0ken");
     expect(body).toContain("Ciudad: Lima");
     expect(body).toContain("missing_city");
-    expect(body).toContain("0 filas");
+    expect(body).toContain("0 registros");
   });
 });
 
@@ -192,7 +177,7 @@ describe("message placement", () => {
     const assistantRow = html(h(MessageBubble, { message: detailFixture().messages[1] }));
     expect(userRow).toContain("chat-row-user");
     expect(assistantRow).toContain("chat-row-assistant");
-    expect(userRow).toContain("Vos");
+    expect(userRow).toContain("Tú");
     expect(text(h(MessageBubble, { message: detailFixture().messages[1] }))).toContain("Asistente");
     expect(userRow).toContain(formatClock("2026-11-25T14:11:44.176772Z"));
   });
@@ -310,24 +295,20 @@ describe("panel", () => {
     expect(body).toContain("¿Cuál fue la temperatura promedio en Madrid en las últimas 24 horas?");
     expect(body).toContain("Muéstrame los últimos 5 registros de Lima");
     expect(body).toContain("¿Cómo estuvo el clima en Atlantis?");
-    expect(body).toContain("abstenerse en lugar de inventar");
+    expect(body).toContain("Pregunta por el clima o pide una recomendación");
     expect(body).toContain("2000 caracteres restantes");
   });
 
   it("shows the history held in the cache, which is what a reload reads back", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     client.setQueryData(CONVERSATIONS_KEY, { results: conversations() });
-    // The panel opens without an id (adoption runs in an effect), so this is the slot it
-    // reads: the same one GET /api/chat/conversations/<id>/ fills after a reload.
     client.setQueryData(conversationKey(null), detailFixture());
     const body = render(client);
 
     expect(body).toContain("El asistente todavía no está configurado");
-    expect(body).toContain("Agente sin configurar");
-    // The empty state (suggestions) gives way to the stored turns. The question text
-    // itself appears in both, so the prompt is asserted on its bubble, not on the panel.
-    expect(body).not.toContain("Preguntá por el clima que está guardado en la base");
-    expect(body).toContain("Vos");
+    expect(body).toContain("Sin configurar");
+    expect(body).not.toContain("Pregunta por el clima o pide una recomendación");
+    expect(body).toContain("Tú");
   });
 
   it("keeps the composer reachable and the list collapsible at the same time", () => {

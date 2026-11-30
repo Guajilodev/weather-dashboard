@@ -11,16 +11,6 @@ interface Props {
   calls: ChatToolCall[];
 }
 
-/**
- * "N herramientas" and what each one did (S13: "vista breve de qué tools se llamaron
- * (sin secrets)").
- *
- * The header stays one line tall so a long history does not become an accordion
- * maze; the evidence — the canonical tool name, the filters the model asked for, the
- * row count and the duration — is one click away. Names are printed as the backend
- * spells them (`consultar_clima`, `calcular_estadistica`) because those are the
- * strings a reader matches against the README's tool design (S9).
- */
 export default function ToolCallList({ calls }: Props) {
   if (calls.length === 0) {
     return null;
@@ -29,17 +19,12 @@ export default function ToolCallList({ calls }: Props) {
   const items = [
     {
       key: "tools",
-      /**
-       * Rendered but collapsed. AntD drops a closed panel's children from the DOM,
-       * which would make the evidence unselectable and invisible to a screen reader
-       * that walks the page; the header stays one line tall either way.
-       */
       forceRender: true,
       label: (
         <Space size={6}>
           <ToolOutlined style={{ fontSize: 12 }} />
           <Text style={{ fontSize: 12 }}>
-            {calls.length} {calls.length === 1 ? "herramienta" : "herramientas"}
+            {calls.length} {calls.length === 1 ? "consulta" : "consultas"}
           </Text>
         </Space>
       ),
@@ -72,12 +57,12 @@ export default function ToolCallList({ calls }: Props) {
                   </Text>
                 ) : (
                   <Text type="secondary" style={{ fontSize: 12 }}>
-                    Sin argumentos registrados
+                    Sin filtros
                   </Text>
                 )}
                 {value !== null && (
                   <Text style={{ fontSize: 12 }}>
-                    Valor calculado: <Text strong>{value}</Text>
+                    Resultado: <Text strong>{value}</Text>
                   </Text>
                 )}
               </div>

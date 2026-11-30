@@ -1,15 +1,6 @@
 import type { ChatConversation } from "../src/hooks/useConversations";
 import type { ChatMessage, ChatRun, ChatToolCall } from "../src/hooks/useChat";
 
-/**
- * Wire fixtures for the chat suite.
- *
- * These shapes were read off the running stack (GET /api/chat/conversations/,
- * GET /api/chat/conversations/<id>/, and the 403/404 error envelopes), then written out
- * by hand: the suite must not carry content stored in someone's database, and a typed
- * literal breaks the moment the serializer changes, which is the warning we want.
- */
-
 export function conversations(): ChatConversation[] {
   return [
     { id: 3, title: "Temperatura promedio Madrid", updated_at: "2026-11-25T14:11:44.186630Z", message_count: 2 },
@@ -63,7 +54,6 @@ export function assistantTurn(content: string, chatRun: ChatRun | null, id: numb
   };
 }
 
-/** A real local turn: no API key configured, so the run is recorded as not_configured. */
 export function detailFixture(): { conversation: ChatConversation; messages: ChatMessage[] } {
   const question = "¿Cómo estuvo el clima en Atlantis?";
   return {
@@ -76,7 +66,7 @@ export function detailFixture(): { conversation: ChatConversation; messages: Cha
     messages: [
       userTurn(question),
       assistantTurn(
-        "El asistente todavía no está configurado. Falta definir `LLM_MODEL` y `LLM_API_KEY` en el archivo de entorno del backend.",
+        "El asistente todavía no está configurado. Falta definir LLM_MODEL y LLM_API_KEY en el servidor.",
         run("not_configured", { iterations: 0, latency_ms: 0, error: "missing_api_key" }),
       ),
     ],

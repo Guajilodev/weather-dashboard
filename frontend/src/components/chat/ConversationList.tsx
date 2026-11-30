@@ -48,7 +48,7 @@ export default function ConversationList({
     <Skeleton active paragraph={{ rows: 3 }} />
   ) : conversations.length === 0 ? (
     <Text type="secondary" style={{ fontSize: 12 }}>
-      Todavía no hay conversaciones. El primer mensaje abre una.
+      Sin conversaciones aún.
     </Text>
   ) : (
     <div className="chat-list">
@@ -64,16 +64,16 @@ export default function ConversationList({
             <Text type="secondary" className="chat-item-meta" style={{ fontSize: 11 }}>
               {conversation.message_count}{" "}
               {conversation.message_count === 1 ? "mensaje" : "mensajes"} ·{" "}
-              {formatAge(ageSeconds(conversation.updated_at))} · #{conversation.id}
+              {formatAge(ageSeconds(conversation.updated_at))}
               <span className="chat-item-time">{formatDateTime(conversation.updated_at)}</span>
             </Text>
           </button>
 
           <Popconfirm
             title="¿Borrar esta conversación?"
-            description={`Se van ${conversation.message_count} ${
+            description={`Se eliminarán ${conversation.message_count} ${
               conversation.message_count === 1 ? "mensaje" : "mensajes"
-            } y su registro de runs. No se puede deshacer.`}
+            }. No se puede deshacer.`}
             okText="Borrar"
             cancelText="Cancelar"
             okButtonProps={{ danger: true }}

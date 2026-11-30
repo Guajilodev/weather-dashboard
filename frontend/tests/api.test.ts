@@ -1,15 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * The single HTTP entry point.
- *
- * Every component depends on this file, so two things are pinned here: the verbs it
- * offers (the chat needs a DELETE that goes through the same rules as POST, and nothing
- * may quietly add a fourth door), and the behaviour that already existed before the chat
- * slice — method, credentials, query building, and the {error: {status, detail}} →
- * ApiError mapping that errors.ts turns into copy.
- */
-
 const CSRF_COOKIE = "csrftoken=tok123";
 
 type FetchCall = { input: string; init: RequestInit };
@@ -46,8 +36,6 @@ afterEach(() => {
 
 describe("api surface", () => {
   it("offers exactly get, post and del", async () => {
-    // `del` was added for DELETE /api/chat/conversations/<id>/: a fourth verb is a
-    // deliberate widening of the door, so it is asserted rather than assumed.
     const { api } = await import("../src/lib/api");
     expect(Object.keys(api).sort()).toEqual(["del", "get", "post"]);
   });
@@ -87,8 +75,6 @@ describe("api surface", () => {
   });
 
   it("DELETE turns the error envelope into ApiError with readable copy", async () => {
-    // The shape the running stack answers for a missing conversation: detail nested
-    // twice, the third form api.ts flattens.
     stubFetch(
       jsonResponse(
         { error: { status: 404, detail: { detail: "No existe la conversación 999." } } },
@@ -115,7 +101,7 @@ describe("api surface", () => {
           error: {
             status: 403,
             detail:
-              "Falta el token CSRF o no es válido. Recargá la página e intentá de nuevo.",
+              "Falta el token CSRF o no es válido. Recarga la página e intenta de nuevo.",
           },
         },
         403,

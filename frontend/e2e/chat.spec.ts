@@ -33,10 +33,10 @@ test("sends a message through the floating chat and answers honestly for the age
 
   if (status === "not_configured") {
     await expect(
-      page.getByText(/Agente sin configurar|asistente todavía no está configurado/i).first(),
+      page.getByText(/Sin configurar|asistente todavía no está configurado/i).first(),
     ).toBeVisible();
   } else {
-    await expect(page.getByText(/Agente sin configurar/i)).toHaveCount(0);
+    await expect(page.getByText(/Sin configurar/i)).toHaveCount(0);
   }
 });
 

@@ -1,15 +1,5 @@
 import { expect, test } from "@playwright/test";
 
-/**
- * Layout checks at the widths that break dashboards: a 360px phone and a 1440px
- * desktop. These are the assertions the SSR suite cannot make -- it has no
- * viewport -- and the reason this file exists is exactly that gap.
- *
- * Each test also writes a screenshot to /tmp/ui-shots so the capture can be read
- * and reviewed by a human (or an agent that can read images) rather than trusted
- * from a passing assertion.
- */
-
 const MOBILE = { width: 360, height: 800 };
 const DESKTOP = { width: 1440, height: 900 };
 
@@ -24,9 +14,6 @@ test("mobile: nothing overflows horizontally", async ({ page }) => {
     return {
       scrollWidth: root.scrollWidth,
       clientWidth: root.clientWidth,
-      // Only top-level sections are measured. Walking every element would flag the
-      // history table, which is intentionally 760px wide inside its own
-      // horizontally scrollable box -- that is the fix, not the bug.
       widestSection: sections
         .map((node) => Math.round(node.getBoundingClientRect().right))
         .reduce((max, right) => Math.max(max, right), 0),
@@ -51,8 +38,6 @@ test("mobile: the table scrolls inside its card instead of clipping silently", a
     overflowX: getComputedStyle(node).overflowX,
   }));
 
-  // The table is wider than a phone on purpose; what matters is that the width
-  // is reachable by scrolling rather than cut off with no way to see the rest.
   expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth);
   expect(["auto", "scroll"]).toContain(metrics.overflowX);
 });
@@ -98,8 +83,6 @@ test("the sticky header never clips its own content", async ({ page }) => {
       const header = document.querySelector(".app-header") as HTMLElement;
       const title = document.querySelector(".app-title") as HTMLElement;
       return {
-        // The content must fit the box it is centred in; if it does not, the
-        // overflow escapes upward and the viewport cuts the title in half.
         scrollHeight: header.scrollHeight,
         clientHeight: header.clientHeight,
         titleTop: Math.round(title.getBoundingClientRect().top),
@@ -110,7 +93,6 @@ test("the sticky header never clips its own content", async ({ page }) => {
   expect(atTop.scrollHeight).toBeLessThanOrEqual(atTop.clientHeight + 1);
   expect(atTop.titleTop).toBeGreaterThanOrEqual(0);
 
-  // And it must stay whole while stuck to the top of the viewport.
   await page.evaluate(() => window.scrollTo(0, 800));
   await page.waitForTimeout(400);
   const scrolled = await measure();
@@ -126,9 +108,6 @@ test("the live-feed chip is readable on the dark header", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText("Conectado")).toBeVisible();
 
-  // Contrast ratio between the chip text and the header background, computed the
-  // way WCAG does. Dark text on a dark header renders "invisible" while every
-  // functional assertion still passes, which is exactly why this is measured.
   const ratio = await page.evaluate(() => {
     const text = document.querySelector(".app-header .ant-badge-status-text") as HTMLElement;
     const header = document.querySelector(".app-header") as HTMLElement;

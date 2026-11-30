@@ -7,11 +7,8 @@ import type { DashboardData, Observation, WeatherSocketEvent } from "../lib/type
 export type SocketStatus = "connecting" | "connected" | "reconnecting";
 
 const SOCKET_PATH = "/ws/weather/";
-/** Application-level heartbeat: the consumer answers {event:"pong"}. */
 const PING_INTERVAL_MS = 25_000;
-/** Two unanswered pongs and the socket is declared dead, close or no close. */
 const MAX_MISSED_PONGS = 2;
-/** Capped exponential backoff: 1s, 2s, 4s … 30s. */
 const BACKOFF_BASE_MS = 1_000;
 const BACKOFF_CAP_MS = 30_000;
 
@@ -20,21 +17,12 @@ function socketUrl(): string {
   return `${scheme}//${window.location.host}${SOCKET_PATH}`;
 }
 
-/**
- * Fold one pushed observation into the cached dashboard payload.
- *
- * Cards get the fresh snapshot; the series gets the raw point so the chart moves
- * the moment a row lands, even though the backend serves bucket averages. The next
- * poll replaces it with the properly downsampled series. Points older than the
- * window are dropped so a tab left open for a day cannot grow without bound.
- */
 function applyObservation(cached: DashboardData | undefined, observation: Observation): DashboardData | undefined {
   if (!cached) {
     return cached;
   }
   const tracked = cached.cities.some((item) => item.city === observation.city);
   if (!tracked) {
-    // The consumer broadcasts every city; this page only compares its own pair.
     return cached;
   }
 
@@ -58,7 +46,6 @@ function applyObservation(cached: DashboardData | undefined, observation: Observ
 
   return {
     ...cached,
-    // A live frame is proof that a row exists, so no_data cannot still hold.
     cities: cached.cities.map((item) =>
       item.city === observation.city
         ? { ...item, current: observation, status: "ok" as const }
@@ -78,20 +65,11 @@ function parseFrame(raw: unknown): WeatherSocketEvent | null {
       return parsed as WeatherSocketEvent;
     }
   } catch {
-    // A malformed frame is noise, not an outage: the poll covers it.
+    return null;
   }
   return null;
 }
 
-/**
- * One socket for the whole page (S5/S7: "conexión WebSocket y actualización
- * automática", S15: "reconexión robusta").
- *
- * The effect owns everything: opening, the heartbeat interval, the backoff timer,
- * and their teardown. StrictMode mounts it twice, so the second mount closes the
- * first socket before opening another, and `disposed` stops any late callback of a
- * retired socket from touching state or scheduling work.
- */
 export function useWeatherSocket(): SocketStatus {
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<SocketStatus>("connecting");
@@ -160,7 +138,6 @@ export function useWeatherSocket(): SocketStatus {
         { queryKey: DASHBOARD_PREFIX },
         (cached) => applyObservation(cached, observation),
       );
-      // A new row changes the history page and its total, so that query refetches.
       queryClient.invalidateQueries({ queryKey: WEATHER_PREFIX });
     };
 
@@ -185,8 +162,6 @@ export function useWeatherSocket(): SocketStatus {
           return;
         }
         if (missedPongs >= MAX_MISSED_PONGS) {
-          // Silent through two heartbeats: recycle it instead of pretending to be
-          // connected. onclose below drives the backoff.
           candidate.close();
           return;
         }
@@ -215,9 +190,7 @@ export function useWeatherSocket(): SocketStatus {
         handleMessage(event.data);
       };
 
-      candidate.onerror = () => {
-        // The browser always follows an error with close; reconnect lives there.
-      };
+      candidate.onerror = () => undefined;
 
       candidate.onclose = () => {
         if (disposed || socket !== candidate) {

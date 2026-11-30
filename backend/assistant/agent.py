@@ -19,18 +19,16 @@ logger = logging.getLogger("assistant.agent")
 MAX_HISTORY_MESSAGES = 20
 
 NOT_CONFIGURED_MESSAGE = (
-    "El asistente todavía no está configurado. Falta definir `LLM_MODEL` y "
-    "`LLM_API_KEY` en el archivo de entorno del backend."
+    "El asistente todavía no está configurado. Falta definir LLM_MODEL y "
+    "LLM_API_KEY en el servidor."
 )
 
 LLM_ERROR_MESSAGE = (
-    "No pude consultar al modelo en este momento. Revisa la configuración de "
-    "`LLM_MODEL` / `LLM_API_KEY` en el backend e intenta de nuevo."
+    "No se pudo procesar la consulta en este momento. Intenta de nuevo."
 )
 
 PROVIDER_BUSY_MESSAGE = (
-    "El proveedor del modelo está limitando el uso o tardando demasiado. La "
-    "configuración es correcta: espera un minuto y vuelve a intentar."
+    "El servicio está temporalmente ocupado. Espera un momento e intenta de nuevo."
 )
 
 _BUSY_EXCEPTIONS = (
@@ -42,7 +40,7 @@ _BUSY_EXCEPTIONS = (
 )
 
 EMPTY_ANSWER_MESSAGE = (
-    "No pude armar una respuesta con los datos disponibles. Reformula la pregunta "
+    "No se pudo generar una respuesta con los datos disponibles. Reformula la pregunta "
     "indicando la ciudad y el rango de fechas."
 )
 

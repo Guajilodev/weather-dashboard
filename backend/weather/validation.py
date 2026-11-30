@@ -48,8 +48,11 @@ def normalize_city_list(raw: str | None, *, limit: int | None = None) -> list[st
     if not cities:
         raise ValidationError("Indica al menos una ciudad.")
     if len(cities) > max_cities:
-        raise ValidationError(f"Se permiten como máximo {max_cities} ciudades por pedido.")
+        raise ValidationError(f"Se permiten como máximo {max_cities} ciudades por consulta.")
     return cities
+
+
+_DATE_FIELD_LABELS = {"from": "La fecha inicial", "to": "La fecha final"}
 
 
 def parse_date_param(raw: str | None, *, field: str) -> date | None:
@@ -58,7 +61,8 @@ def parse_date_param(raw: str | None, *, field: str) -> date | None:
     try:
         return date.fromisoformat(str(raw).strip())
     except ValueError as exc:
-        raise ValidationError(f"{field} debe tener formato AAAA-MM-DD.") from exc
+        label = _DATE_FIELD_LABELS.get(field, "La fecha")
+        raise ValidationError(f"{label} debe tener formato AAAA-MM-DD.") from exc
 
 
 def parse_timezone(raw: str | None) -> ZoneInfo:

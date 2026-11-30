@@ -19,19 +19,11 @@ interface Props {
   running: boolean;
 }
 
-/**
- * The composer (S13: "input + historial"). Enter sends, Shift+Enter writes a newline,
- * and the counter is the backend's own 2000-character rule (assistant/views.py)
- * measured on the stripped text, so a message is refused on screen instead of coming
- * back as a 400 after the person lost the draft.
- */
 export default function ChatComposer({ value, onChange, onSubmit, running }: Props) {
   const over = overLimitChars(value);
   const canSend = isSendable(value, running);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    // isComposing: Enter while an IME candidate is open accepts that text, it is not
-    // the person finishing the message.
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       if (canSend) {
@@ -58,7 +50,7 @@ export default function ChatComposer({ value, onChange, onSubmit, running }: Pro
             : `${remainingChars(value)} caracteres restantes de ${CHAT_MAX_MESSAGE_CHARS}`}
         </Text>
         <Space size={8}>
-          <Tooltip title="Enter envía; Shift+Enter agrega una línea.">
+          <Tooltip title="Shift+Enter para salto de línea">
             <Text type="secondary" style={{ fontSize: 11 }}>
               Enter envía
             </Text>

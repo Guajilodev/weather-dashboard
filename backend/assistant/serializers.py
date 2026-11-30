@@ -28,8 +28,8 @@ class ChatMessageInputSerializer(serializers.Serializer):
         min_value=1,
         default=None,
         error_messages={
-            "invalid": "Debe ser un entero positivo o null.",
-            "min_value": "Debe ser un entero positivo o null.",
+            "invalid": "El identificador de conversación no es válido.",
+            "min_value": "El identificador de conversación no es válido.",
         },
     )
     selected_cities = serializers.ListField(
@@ -41,15 +41,13 @@ class ChatMessageInputSerializer(serializers.Serializer):
 
     def to_internal_value(self, data: Any) -> dict[str, Any]:
         if not isinstance(data, dict):
-            raise serializers.ValidationError(
-                "Se espera un objeto JSON con 'content' y, opcionalmente, 'conversation_id'."
-            )
+            raise serializers.ValidationError("El formato de la solicitud no es válido.")
         if "content" in data and not isinstance(data["content"], str):
             raise serializers.ValidationError({"content": ["El mensaje debe ser texto."]})
         raw_conv = data.get("conversation_id")
         if isinstance(raw_conv, bool) or (raw_conv is not None and not isinstance(raw_conv, int)):
             raise serializers.ValidationError(
-                {"conversation_id": ["Debe ser un entero positivo o null."]}
+                {"conversation_id": ["El identificador de conversación no es válido."]}
             )
         return super().to_internal_value(data)
 

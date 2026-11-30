@@ -49,7 +49,7 @@ def _parse_weather_filters(
     date_to = parse_date_param(request.query_params.get("to"), field="to")
     tz = parse_timezone(request.query_params.get("tz"))
     if date_from and date_to and date_from > date_to:
-        raise ValidationError("El rango es inválido: 'from' es posterior a 'to'.")
+        raise ValidationError("El rango de fechas no es válido: la fecha inicial es posterior a la final.")
     return city, date_from, date_to, tz
 
 
@@ -272,9 +272,9 @@ class HealthDepsView(APIView):
                 "openweather": {
                     "configured": openweather.is_configured(),
                     "detail": (
-                        "OPENWEATHER_API_KEY presente"
+                        "Servicio de clima en vivo activo."
                         if openweather.is_configured()
-                        else "Sin API key: se sirve el histórico desde la base"
+                        else "Servicio en vivo sin configurar; se muestran datos guardados."
                     ),
                 },
                 "pipeline": {
@@ -314,7 +314,7 @@ class HealthDepsView(APIView):
             logger.warning("redis health check failed: %s", exc)
             return {"status": "down", "detail": type(exc).__name__}
         if value != "pong":
-            return {"status": "down", "detail": "round-trip mismatch"}
+            return {"status": "down", "detail": "Error de verificación de caché."}
         return {
             "status": "up",
             "latency_ms": round((time.monotonic() - started) * 1000, 2),

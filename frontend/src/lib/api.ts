@@ -1,18 +1,3 @@
-/**
- * Single HTTP entry point for the client.
- *
- * Design notes
- * ------------
- * - Every URL is relative. Inside Docker nginx proxies /api and /ws to the
- *   backend; under `pnpm dev` Vite does the same. There is no API base URL to
- *   configure, so nothing breaks when the origin changes between dev, compose
- *   and a deployed host.
- * - The backend answers every failure with {error: {status, detail}}. That shape
- *   is normalised into ApiError here, so components have exactly one error path.
- * - Mutating requests carry Django's CSRF token, read from the cookie the backend
- *   sets on GET /api/csrf/.
- */
-
 export class ApiError extends Error {
   readonly status: number;
   readonly detail: unknown;
@@ -36,16 +21,7 @@ function readCookie(name: string): string | null {
   return null;
 }
 
-/**
- * Turn whatever the backend said into one readable sentence.
- *
- * The detail arrives in three shapes and only one of them renders itself:
- * a string (most errors), an array of strings (DRF validation messages such as
- * "from debe tener formato AAAA-MM-DD"), or a field->messages map. Passing the
- * raw value to a component would print "[object Object]" or nothing at all, so
- * validation messages would never reach the person who typed the bad input.
- */
-function describeDetail(detail: unknown, status: number): string {
+function describeDetail(detail: unknown): string {
   if (typeof detail === "string" && detail.trim()) {
     return detail;
   }
@@ -67,7 +43,7 @@ function describeDetail(detail: unknown, status: number): string {
       return messages.join(" ");
     }
   }
-  return `La operación falló (HTTP ${status}).`;
+  return "No se pudo completar la operación.";
 }
 
 let csrfReady: Promise<void> | null = null;
@@ -134,7 +110,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     const envelope = payload as { error?: { detail?: unknown } } | null;
     const detail = envelope?.error?.detail ?? payload;
-    throw new ApiError(response.status, describeDetail(detail, response.status), detail);
+    throw new ApiError(response.status, describeDetail(detail), detail);
   }
 
   return payload as T;
@@ -148,12 +124,5 @@ export const api = {
       method: "POST",
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
-  /**
-   * DELETE is a thin wrapper, not a second door: routing it through request() is what
-   * makes it carry the CSRF token like POST does and turn the backend's failure envelope
-   * into ApiError, instead of leaving those rules to be repeated at each call site. The
-   * chat sidebar needs it because assistant/views.ConversationDetailView.delete answers
-   * 204 and nothing else deletes.
-   */
   del: <T>(path: string) => request<T>(path, { method: "DELETE" }),
 };
