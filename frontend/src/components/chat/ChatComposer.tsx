@@ -1,6 +1,6 @@
 import { SendOutlined } from "@ant-design/icons";
 import { Button, Input, Space, Tooltip, Typography } from "antd";
-import type { KeyboardEvent } from "react";
+import { useEffect, useRef, type ComponentRef, type KeyboardEvent } from "react";
 
 import {
   CHAT_MAX_MESSAGE_CHARS,
@@ -20,8 +20,17 @@ interface Props {
 }
 
 export default function ChatComposer({ value, onChange, onSubmit, running }: Props) {
+  const inputRef = useRef<ComponentRef<typeof TextArea> | null>(null);
+  const wasRunning = useRef(running);
   const over = overLimitChars(value);
   const canSend = isSendable(value, running);
+
+  useEffect(() => {
+    if (wasRunning.current && !running) {
+      inputRef.current?.focus();
+    }
+    wasRunning.current = running;
+  }, [running]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -35,6 +44,7 @@ export default function ChatComposer({ value, onChange, onSubmit, running }: Pro
   return (
     <Space direction="vertical" size={6} style={{ width: "100%" }}>
       <TextArea
+        ref={inputRef}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={handleKeyDown}

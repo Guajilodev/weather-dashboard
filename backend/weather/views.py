@@ -3,7 +3,7 @@ import logging
 import time
 import unicodedata
 from collections.abc import Iterator
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -154,12 +154,43 @@ def _forecast_payload(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+_SERIES_GAP_THRESHOLD = timedelta(minutes=90)
+_GAP_EDGE_MARGIN = timedelta(minutes=15)
+
+
+def _parse_iso_utc(raw: str) -> datetime:
+    return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+
+
+def _city_gaps(
+    series_points: list[dict[str, Any]], city: str
+) -> list[tuple[datetime, datetime]]:
+    folded = city.casefold()
+    stamps = sorted(
+        _parse_iso_utc(point["timestamp"])
+        for point in series_points
+        if point["city"].casefold() == folded
+    )
+    return [
+        (left, right)
+        for left, right in zip(stamps, stamps[1:])
+        if right - left > _SERIES_GAP_THRESHOLD
+    ]
+
+
+def _in_any_gap(moment: datetime, gaps: list[tuple[datetime, datetime]]) -> bool:
+    return any(
+        left + _GAP_EDGE_MARGIN <= moment <= right - _GAP_EDGE_MARGIN
+        for left, right in gaps
+    )
+
+
 def _complete_sparse_series(
     items: list[dict[str, Any]],
     series_points: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """S4: ciudades con < 2 observaciones en la ventana se completan con las
-    últimas horas del proveedor (Redis-only, marcadas `estimated`)."""
+    """Completa con horas del proveedor (Redis-only, `estimated: true`) tanto
+    ciudades con < 2 observaciones como huecos internos > 90 min."""
     for point in series_points:
         point.setdefault("estimated", False)
 
@@ -167,11 +198,22 @@ def _complete_sparse_series(
         return series_points
 
     for item in items:
+        city = item["city"]
         samples = (item["stats"] or {}).get("samples", 0)
-        if samples >= snapshots.MIN_WINDOW_OBSERVATIONS:
+        if samples < snapshots.MIN_WINDOW_OBSERVATIONS:
+            for row in snapshots.get_recent_points(city):
+                series_points.append({**row, "city": city, "estimated": True})
             continue
-        for row in snapshots.get_recent_points(item["city"]):
-            series_points.append({**row, "city": item["city"], "estimated": True})
+
+        gaps = _city_gaps(series_points, city)
+        if not gaps:
+            continue
+
+        for row in snapshots.get_recent_points(
+            city, hours=settings.WEATHER_SERIES_HOURS
+        ):
+            if _in_any_gap(_parse_iso_utc(row["timestamp"]), gaps):
+                series_points.append({**row, "city": city, "estimated": True})
 
     series_points.sort(key=lambda point: (point["timestamp"], point["city"]))
     return series_points

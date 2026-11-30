@@ -13,13 +13,17 @@ import {
   contiguousRows,
   dotsVisible,
   DOTS_POINT_LIMIT,
+  estimatedEvolutionRows,
   estimatedKey,
+  evolutionMaxGapMs,
+  evolutionRows,
   evolutionTooltipLines,
   forecastTooltipLines,
   hasEstimatedPoints,
   rainKey,
   spanDays,
   stepSeconds,
+  storedEvolutionRows,
 } from "../src/lib/chart";
 import { formatInterval } from "../src/lib/format";
 import type { DashboardCity, ForecastPoint, SeriesPoint } from "../src/lib/types";
@@ -408,5 +412,54 @@ describe("chart copy and units", () => {
     expect(chartSubtitle("forecast", { windowHours: 24, bucketSeconds: 480 }, "°C", [])).toBe(
       "Pronóstico del proveedor · unidad: °C",
     );
+  });
+});
+
+describe("evolution gap and overlay separation", () => {
+  it("ignores nulls caused by another city having denser buckets, while breaking on real gaps", () => {
+    const dense = [
+      point("Bogotá", 15, 0),
+      point("Caracas", 26, 0, true),
+      // Bogotá reports every 8 min; Caracas only reports hourly.
+      point("Bogotá", 16, 8),
+      point("Bogotá", 17, 16),
+      point("Caracas", 27, 60, true),
+      // 3-hour outage for Caracas before resuming.
+      point("Caracas", 25, 240, true),
+    ];
+    const built = buildEvolution(dense, ["Bogotá", "Caracas"], "temperature");
+
+    // Raw merged grid has nulls for Caracas at +8 and +16, which would break its line.
+    expect(built.rows.map((r) => r.Caracas)).toEqual([26, null, null, 27, 25]);
+
+    const caracasEst = evolutionRows(built.rows, estimatedKey("Caracas"), evolutionMaxGapMs(480));
+    // +0 -> +60 (60 min <= 90 min) stays connected; +60 -> +240 (180 min > 90 min) inserts a null break.
+    expect(caracasEst.map((r) => r[estimatedKey("Caracas")])).toEqual([26, 27, null, 25]);
+  });
+
+  it("keeps storedEvolutionRows free of estimated points so solid lines do not cover dashed ones", () => {
+    const mixed = [
+      point("Bogotá", 18, 0),
+      point("Bogotá", 19, 8),
+      point("Bogotá", 20, 60, true),
+      point("Bogotá", 21, 180),
+    ];
+    const built = buildEvolution(mixed, ["Bogotá"], "temperature");
+
+    const stored = storedEvolutionRows(built.rows, "Bogotá", evolutionMaxGapMs(480));
+    expect(stored.map((r) => r["Bogotá"])).toEqual([18, 19, null, 21]);
+  });
+
+  it("bridges estimated segments with adjacent stored points within maxGapMs", () => {
+    const bridged = [
+      point("Bogotá", 18, 0),
+      point("Bogotá", 19, 60, true),
+      point("Bogotá", 20, 120, true),
+      point("Bogotá", 21, 180),
+    ];
+    const built = buildEvolution(bridged, ["Bogotá"], "temperature");
+
+    const est = estimatedEvolutionRows(built.rows, "Bogotá", evolutionMaxGapMs(480));
+    expect(est.map((r) => r[estimatedKey("Bogotá")])).toEqual([18, 19, 20, 21]);
   });
 });

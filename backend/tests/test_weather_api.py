@@ -278,6 +278,50 @@ def test_dashboard_does_not_complete_well_populated_series(client, two_cities, m
     assert all(point["estimated"] is False for point in payload["series"])
 
 
+def test_dashboard_fills_internal_gaps_with_estimated_hours(client, db, monkeypatch):
+    from weather.services import open_meteo
+
+    now = timezone.now().replace(minute=0, second=0, microsecond=0)
+    # Two readings separated by a 5-hour gap -> internal gap > 90 min.
+    WeatherData.objects.create(
+        city="Madrid",
+        temperature=Decimal("18.00"),
+        humidity=55,
+        wind_speed=Decimal("2.00"),
+        timestamp=now - timedelta(hours=5),
+    )
+    WeatherData.objects.create(
+        city="Madrid",
+        temperature=Decimal("22.00"),
+        humidity=50,
+        wind_speed=Decimal("3.00"),
+        timestamp=now,
+    )
+
+    def fake_recent(city: str, *, hours: int, now=None):
+        reference = (now or timezone.now()).replace(minute=0, second=0, microsecond=0)
+        return [
+            open_meteo.HourlyPoint(
+                at=reference - timedelta(hours=step),
+                temperature=Decimal("19.50"),
+                humidity=52,
+                wind_speed=Decimal("2.50"),
+            )
+            for step in range(hours)
+        ]
+
+    monkeypatch.setattr(open_meteo, "fetch_recent_hours", fake_recent)
+
+    payload = client.get(DASHBOARD_URL, {"cities": "Madrid"}).json()
+    estimated = [p for p in payload["series"] if p["estimated"]]
+    stored = [p for p in payload["series"] if not p["estimated"]]
+
+    # Hours -4, -3, -2, -1 fall inside the 5-hour gap; -5 and 0 stay stored-only.
+    assert len(stored) == 2
+    assert len(estimated) == 4
+    assert WeatherData.objects.count() == 2
+
+
 def test_dashboard_tracks_requested_cities(client, two_cities):
     from weather.services import snapshots
 
@@ -371,7 +415,7 @@ def test_csrf_endpoint_sets_the_cookie(client, db):
     response = client.get("/api/csrf/")
 
     assert response.status_code == 200
-    assert "csrftoken" in response.cookies
+    assert "wd_csrf" in response.cookies
 
 
 def test_health_deps_reports_each_dependency(client, db):

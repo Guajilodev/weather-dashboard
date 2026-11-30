@@ -61,7 +61,7 @@ describe("system status strip", () => {
     expect(body).toContain("Postgres · 12 ms");
     expect(body).toContain("Redis · 3 ms");
     expect(body).toContain("Refresco 30s");
-    expect(body).toContain("Activas 2: Madrid, Lima");
+    expect(body).toContain("Monitoreadas 2: Madrid, Lima");
     expect(body).toContain("Última lectura hace 15 s");
   });
 

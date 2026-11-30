@@ -13,6 +13,20 @@ export const CHART_VIEWS: ReadonlyArray<{ value: ChartView; label: string }> = [
 export const DOTS_POINT_LIMIT = 12;
 
 /**
+ * Default gap threshold (90 min) before breaking an evolution line: bridges
+ * hourly provider estimates without false breaks from denser cities, while
+ * still splitting across real outages.
+ */
+export const DEFAULT_EVOLUTION_MAX_GAP_MS = 90 * 60_000;
+
+export function evolutionMaxGapMs(bucketSeconds?: number | null): number {
+  if (bucketSeconds && bucketSeconds > 0) {
+    return Math.max(DEFAULT_EVOLUTION_MAX_GAP_MS, bucketSeconds * 2 * 1000);
+  }
+  return DEFAULT_EVOLUTION_MAX_GAP_MS;
+}
+
+/**
  * One row per x position. A city that has no value in a row holds an explicit
  * `null`, which is what makes recharts break the line instead of drawing a
  * straight segment across a missing night.
@@ -215,6 +229,91 @@ export function contiguousRows(
   city: string,
 ): readonly TimeRow[] {
   return rows.filter((row) => row[city] !== null && row[city] !== undefined);
+}
+
+function breakOnGaps(
+  points: readonly TimeRow[],
+  key: string,
+  maxGapMs: number,
+): TimeRow[] {
+  const result: TimeRow[] = [];
+  for (const row of points) {
+    const prev = result[result.length - 1];
+    if (prev && row.timestamp - prev.timestamp > maxGapMs) {
+      result.push({ timestamp: prev.timestamp + 1, [key]: null });
+    }
+    result.push(row);
+  }
+  return result;
+}
+
+/**
+ * Evolution rows for a single key (`city` or `estimatedKey(city)`), ignoring
+ * nulls caused by other cities' denser buckets and breaking only on real gaps.
+ */
+export function evolutionRows(
+  rows: readonly TimeRow[],
+  key: string,
+  maxGapMs: number = DEFAULT_EVOLUTION_MAX_GAP_MS,
+): readonly TimeRow[] {
+  return breakOnGaps(
+    rows.filter((row) => row[key] !== null && row[key] !== undefined),
+    key,
+    maxGapMs,
+  );
+}
+
+/**
+ * Stored-only evolution rows for `city` (excluding estimated hours so the
+ * solid line never paints underneath the dashed estimated overlay).
+ */
+export function storedEvolutionRows(
+  rows: readonly TimeRow[],
+  city: string,
+  maxGapMs: number = DEFAULT_EVOLUTION_MAX_GAP_MS,
+): readonly TimeRow[] {
+  const estKey = estimatedKey(city);
+  return breakOnGaps(
+    rows.filter(
+      (row) => row[city] !== null && row[city] !== undefined && row[estKey] === null,
+    ),
+    city,
+    maxGapMs,
+  );
+}
+
+/**
+ * Estimated evolution rows for `city`, including adjacent stored boundary
+ * points (within `maxGapMs`) so dashed segments join smoothly with solid ones.
+ */
+export function estimatedEvolutionRows(
+  rows: readonly TimeRow[],
+  city: string,
+  maxGapMs: number = DEFAULT_EVOLUTION_MAX_GAP_MS,
+): readonly TimeRow[] {
+  const estKey = estimatedKey(city);
+  const valid = rows.filter((row) => row[city] !== null && row[city] !== undefined);
+  const bridged: TimeRow[] = [];
+
+  for (let i = 0; i < valid.length; i += 1) {
+    const curr = valid[i];
+    const isEst = curr[estKey] !== null;
+    const prev = i > 0 ? valid[i - 1] : undefined;
+    const next = i + 1 < valid.length ? valid[i + 1] : undefined;
+    const bridgesLeft =
+      Boolean(prev && prev[estKey] !== null && curr.timestamp - prev.timestamp <= maxGapMs);
+    const bridgesRight =
+      Boolean(next && next[estKey] !== null && next.timestamp - curr.timestamp <= maxGapMs);
+
+    if (isEst || bridgesLeft || bridgesRight) {
+      bridged.push({
+        timestamp: curr.timestamp,
+        [estKey]: curr[city],
+      });
+    }
+  }
+
+  return breakOnGaps(bridged, estKey, maxGapMs);
 }
 
 export function dotsVisible(series: ChartSeries): boolean {

@@ -103,7 +103,8 @@ export default function App({ isDark = true, onToggleTheme }: AppProps) {
   );
 
   const data = dashboard.data;
-  const dashboardLoading = dashboard.isPending && !dashboard.data;
+  const dashboardLoading =
+    citiesQuery.isPending || (selected.length > 0 && dashboard.isPending && !dashboard.data);
 
   return (
     <Layout className="app-shell">

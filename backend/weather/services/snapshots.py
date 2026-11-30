@@ -334,14 +334,15 @@ def get_forecast(city: str) -> list[dict[str, Any]]:
     return rows
 
 
-def get_recent_points(city: str) -> list[dict[str, Any]]:
-    """Últimas horas del proveedor para completar series cortas (S4).
+def get_recent_points(city: str, *, hours: int | None = None) -> list[dict[str, Any]]:
+    """Últimas horas del proveedor para completar series cortas o huecos.
 
     Viven sólo en Redis (TTL = ventana de frescura) y nunca se insertan en
     `WeatherData`; el llamador las marca `estimated: true` en la respuesta.
     """
     city = normalize_city(city)
-    key = f"{_RECENT_PREFIX}:{city.casefold()}"
+    target_hours = settings.WEATHER_RECENT_HOURS if hours is None else hours
+    key = f"{_RECENT_PREFIX}:{city.casefold()}:{target_hours}"
     error_key = f"{_RECENT_ERROR_PREFIX}:{city.casefold()}"
 
     cached = cache.get(key)
@@ -353,7 +354,7 @@ def get_recent_points(city: str) -> list[dict[str, Any]]:
 
     try:
         points = open_meteo.fetch_recent_hours(
-            city, hours=settings.WEATHER_RECENT_HOURS
+            city, hours=target_hours
         )
     except OpenMeteoError as exc:
         cache.set(error_key, type(exc).__name__, settings.WEATHER_ERROR_CACHE_TTL_SECONDS)

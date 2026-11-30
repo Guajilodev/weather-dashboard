@@ -61,9 +61,15 @@ export default function HealthStrip({ health, loading, failed }: Props) {
           Refresco {health.pipeline.refresh_interval_seconds}s
         </Tag>
       </Tooltip>
-      <Tooltip title={tracked.length > 0 ? tracked.join(", ") : "Sin ciudades activas"}>
+      <Tooltip
+        title={
+          tracked.length > 0
+            ? `En seguimiento automático (${health.pipeline.tracked_city_window_minutes} min): ${tracked.join(", ")}`
+            : "Sin ciudades en seguimiento"
+        }
+      >
         <Tag style={{ marginInlineEnd: 0 }}>
-          Activas {tracked.length}
+          Monitoreadas {tracked.length}
           {tracked.length > 0 ? `: ${tracked.slice(0, 3).join(", ")}${tracked.length > 3 ? "…" : ""}` : ""}
         </Tag>
       </Tooltip>

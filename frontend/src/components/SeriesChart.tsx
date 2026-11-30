@@ -24,10 +24,13 @@ import {
   CHART_VIEWS,
   contiguousRows,
   dotsVisible,
+  estimatedEvolutionRows,
   estimatedKey,
+  evolutionMaxGapMs,
   evolutionTooltipLines,
   forecastTooltipLines,
   hasEstimatedPoints,
+  storedEvolutionRows,
   type BarRow,
   type ChartSeries,
   type ChartView,
@@ -156,6 +159,7 @@ export default function SeriesChart({ cities, data, loading, onAskChart }: Props
 
   const unit = METRIC_UNITS[metric];
   const time = view === "evolution" ? evolution : forecast;
+  const maxGapMs = evolutionMaxGapMs(data?.bucket_seconds);
   const showEstimated = view === "evolution" && hasEstimatedPoints(evolution.series);
   const empty =
     !loading &&
@@ -282,7 +286,11 @@ export default function SeriesChart({ cities, data, loading, onAskChart }: Props
                       key={item.city}
                       type="monotone"
                       dataKey={item.city}
-                      data={view === "forecast" ? contiguousRows(time.rows, item.city) : undefined}
+                      data={
+                        view === "forecast"
+                          ? contiguousRows(time.rows, item.city)
+                          : storedEvolutionRows(time.rows, item.city, maxGapMs)
+                      }
                       name={item.city}
                       stroke={colorFor(index)}
                       strokeWidth={2.2}
@@ -297,13 +305,14 @@ export default function SeriesChart({ cities, data, loading, onAskChart }: Props
                       item.estimatedPoints > 0 ? (
                         <Line
                           key={estimatedKey(item.city)}
-                          type="linear"
+                          type="monotone"
                           dataKey={estimatedKey(item.city)}
+                          data={estimatedEvolutionRows(time.rows, item.city, maxGapMs)}
                           stroke={colorFor(index)}
                           strokeWidth={2.2}
                           strokeDasharray="5 4"
                           strokeOpacity={0.75}
-                          dot={false}
+                          dot={dotsVisible(item)}
                           legendType="none"
                           connectNulls={false}
                           isAnimationActive={false}
