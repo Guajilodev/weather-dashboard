@@ -13,10 +13,10 @@ en la mano, no leyendo archivos.
 
 Qué se entrega en una frase y qué se va a mostrar en qué orden.
 
-> "Dashboard que compara el clima de dos ciudades con cache, histórico en Postgres, WebSocket en
-> tiempo real y un agente con dos tools tipadas sobre ese histórico. Voy a mostrar el flujo de una
-> petición, el de un refresco automático, el del agente, y al final la demo en vivo con el caso donde
-> el agente se abstiene."
+> "Dashboard que compara el clima de hasta tres ciudades con cache en Redis, histórico en Postgres,
+> mapa interactivo, pronósticos, WebSocket en tiempo real y un agente con tres tools tipadas y
+> streaming SSE. Voy a mostrar la arquitectura, el flujo de una lectura, el refresco automático,
+> el agente con sus guardrails de seguridad, y al final la demo en vivo incluyendo un caso sin datos."
 
 ---
 
@@ -84,26 +84,31 @@ docker compose exec db psql -U weather -d weather -c 'select city, count(*) from
   `setQueryData` para no refetchear todo.
 - `frontend/src/components/WeatherTable.tsx`: `count` como `total` de AntD ⇒ paginación server-side
   real, `keepPreviousData` para que la tabla no parpadee.
-- `frontend/src/components/SourceBadge.tsx`: la frase "Histórico (sin API key)" vs "proveedor caído".
-  **Decir el criterio**: `db_fallback` no distingue esos dos casos; la distinción se hace donde alguien
-  puede actuar.
-- `frontend/.npmrc` + `pnpm-workspace.yaml`: la política de cadena de suministro. Vale 20 segundos y
-  muestra criterio: cuarentena de 24h, scripts bloqueados, `allowBuilds` sólo para `esbuild`.
+- `frontend/src/components/CityMap.tsx` + `SeriesChart.tsx`: mapa Leaflet con distancia entre
+  ciudades y las tres vistas (`Barras | Evolución | Pronóstico`), con relleno de huecos sin líneas
+  rectas falsas.
+- `frontend/src/components/SourceBadge.tsx`: muestra `En vivo`, `Caché` o `Histórico (sin conexión)`
+  cuando Open-Meteo falla (`db_fallback`).
+- `frontend/.npmrc` + `pnpm-workspace.yaml`: política de cadena de suministro (cuarentena de 24h,
+  scripts bloqueados, `allowBuilds` sólo para `esbuild`).
 
 ---
 
-## 8:00–11:00 · El agente y las tools (Parte B)
+## 8:00–11:00 · El agente, streaming y seguridad (Parte B)
 
-1. `backend/assistant/tools.py` → las dos tools, el schema Pydantic con `extra="forbid"` y una frase:
+1. `backend/assistant/tools.py` → las tres tools (`consultar_clima`, `consultar_pronostico`,
+   `calcular_estadistica`), el schema Pydantic con `extra="forbid"` y una frase:
    *"el modelo no puede mandar un argumento que el schema no declara"*.
-2. `calcular_estadistica` → `Avg/Min/Max`: **la aritmética la hace Postgres**. Señalar el comentario.
-3. `backend/assistant/agent.py` → el loop:
-   - tope de iteraciones;
-   - **abstención estructural**: si todas las tools devuelven cero filas, el siguiente turno va **sin
-     tools**. "Un prompt se puede ignorar; un turno sin tools no puede fabricar el resultado de una
-     tool que no llamó."
-   - errores: se persiste sólo el nombre de la clase, porque los errores de proveedor repiten headers.
-4. `backend/assistant/views.py` + modelos: `AgentRun` y `ToolCall` = el registro de evidencia.
+2. `calcular_estadistica` → `Avg/Min/Max`: **la aritmética la hace Postgres**.
+3. `backend/assistant/agent.py` + `views.py` → el loop y el streaming SSE:
+   - `iter_agent_steps` + `ChatMessageStreamView` (`async def events()` para no bufferear en ASGI);
+   - tope de iteraciones y **abstención estructural** (si todas las tools devuelven cero filas, el
+     siguiente turno va **sin tools**);
+   - **guardrails por capas:** prefiltro determinístico (`0` tokens ante código/injection obvio),
+     delimitadores `<consulta_usuario>`, JSON `{"in_scope", "answer"}` y `_guard_output` antes de
+     emitir `delta`.
+4. **Seguridad del API:** sesiones `wd_sid` (`HttpOnly`, `SameSite=Lax`) para aislar conversaciones por
+   navegador, `wd_csrf`, rate limiting (`120/min` API, `20/min` chat) y `DJANGO_SECURE_COOKIES`.
 5. `backend/eval/score.py` en 20 segundos: tres criterios por caso, y el que importa: **un número de la
    respuesta tiene que coincidir con el de la base**.
 
@@ -118,33 +123,34 @@ Con la UI en `http://localhost:8080`:
 2. Paginar la tabla y filtrar por ciudad + rango de fechas → mostrar que la paginación es del backend
    (el request en la pestaña Network).
 3. Exportar CSV y abrir el archivo.
-4. **Caso sin datos (obligatorio si hay Parte B)**:
-   - preguntar por el clima en una ciudad que no existe → el agente **se abstiene** y lo dice;
-   - preguntar "¿hizo calor ayer?" sin ciudad → **pregunta de qué ciudad** en vez de elegir una;
-   - abrir el disclosure de tools de una respuesta buena y mostrar ciudad, filtros, `result_count`.
-5. Recargar la página → el historial de chat sigue ahí.
-6. (Si hay API key) mostrar el badge `live` y un `weather.update` llegando solo.
+4. **Chat con streaming, caso sin datos y seguridad (obligatorio si hay Parte B)**:
+   - preguntar "¿Conviene salir a correr hoy en Bogotá?" → mostrar `Consultando consultar_clima…`
+     en vivo, la respuesta progresiva y el detalle de `AgentRun` / `ToolCall`;
+   - preguntar por una ciudad que no existe (`Wakanda`) → el agente **se abstiene**;
+   - preguntar "¿hizo calor ayer?" sin ciudad (o sin ciudades seleccionadas) → **pregunta de qué
+     ciudad** en vez de inventar;
+   - mostrar brevemente que un pedido de código o *prompt injection* queda bloqueado sin gastar LLM.
+5. Recargar la página → el historial de chat sigue ahí (aislado por sesión `wd_sid`).
+6. Mostrar el badge `En vivo` y un `weather.update` llegando por WebSocket.
 
 ---
 
 ## 13:30–14:30 · Cierre honesto
 
-Tabla de qué está probado y qué no, sin maquillar:
+Estado real verificado:
 
-- **Probado**: 58 tests, `docker compose up` limpio, endpoints con curl, build de pnpm, broadcast
-  desde el contenedor, eval set en dry-run.
-- **Pendiente**: confirmación visual en navegador de la UI del chat; eval set en `--live` (requiere
-  API key); el video en sí.
-- Limitaciones ya declaradas en el README: sin auth (lo pide el enunciado), un grupo de WS, sin
-  particionado, sin streaming del agente.
+- **Probado:** 182 tests en backend (`pytest`), 122 tests en frontend (`vitest`) + `tsc --noEmit`,
+  e2e con Playwright, `docker compose up` limpio, streaming SSE en vivo, sesiones y rate limiting.
+- **Limitaciones declaradas en el README:** sesión por navegador sin login multi-dispositivo, un grupo
+  de WebSocket, sin particionado histórico, y sin deploy público (corre en local).
 
 ---
 
 ## Checklist antes de grabar
 
-- [ ] `cp env.example .env` con `LLM_API_KEY` (si se van a mostrar en vivo). Open-Meteo no usa API key.
+- [ ] `cp .env.example .env` con `LLM_API_KEY` (si se va a mostrar el chat en vivo). Open-Meteo no usa API key.
 - [ ] Cerrar pestañas, notificaciones y cualquier cosa con credenciales visibles.
-- [ ] **Nunca** abrir `.env` en pantalla. Si hace falta mostrarlo, mostrar `env.example`.
+- [ ] **Nunca** abrir `.env` en pantalla. Si hace falta mostrarlo, mostrar `.env.example`.
 - [ ] Terminal con fuente legible (16pt+) y zoom del editor al 120%.
 - [ ] `docker compose down -v` y `up` **antes** de grabar, para que el seed y las migraciones se vean
       en el arranque.
