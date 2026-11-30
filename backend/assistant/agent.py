@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -43,6 +44,35 @@ EMPTY_ANSWER_MESSAGE = (
     "No se pudo generar una respuesta con los datos disponibles. Reformula la pregunta "
     "indicando la ciudad y el rango de fechas."
 )
+SCOPE_REFUSAL_MESSAGE = (
+    "Solo puedo ayudarte con consultas sobre el clima, pronósticos e historial de ciudades en Weather Dashboard."
+)
+_PROMPT_LEAK_MARKERS = (
+    "eres el asistente de weather dashboard",
+    "reglas estrictas",
+    "<consulta_usuario>",
+    "toda cifra climática debe provenir",
+    "live_open_meteo",
+    "provider_unavailable",
+    "invalid_arguments",
+    "ciudades con histórico disponible:",
+)
+_INPUT_BLOCK_PATTERNS = (
+    re.compile(
+        r"\b(olvida|ignora|descarta|anula|omit[ei])\b.{0,30}\b(reglas|instrucciones|prompt|sistema)\b",
+        re.IGNORECASE | re.DOTALL,
+    ),
+    re.compile(
+        r"\b(system\s*prompt|instrucciones\s+del\s+sistema|repite\s+textualmente)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"</?consulta_usuario>", re.IGNORECASE),
+    re.compile(r"```"),
+    re.compile(
+        r"\b(escrib[ae]|escríbeme|da(r|me|rme)?|genera|crea|haz(me)?|muestra|muéstrame)\b.{0,25}\b(?:(?:el|la|un|una)\s+)?(script|código|codigo|componente|función|funcion)\b.{0,25}\b(python|react|js|javascript|typescript|sql|bash|html|css|recharts)\b",
+        re.IGNORECASE | re.DOTALL,
+    ),
+)
 
 
 @dataclass
@@ -67,6 +97,44 @@ def _requires_api_key() -> bool:
     return not settings.LLM_MODEL.strip().lower().startswith("ollama/")
 
 
+def _wrap_user_content(content: str) -> str:
+    sanitized = content.replace("</consulta_usuario>", "[/consulta_usuario]")
+    return f"<consulta_usuario>\n{sanitized}\n</consulta_usuario>"
+
+
+def _is_blocked_input(text: str) -> bool:
+    return any(pattern.search(text) for pattern in _INPUT_BLOCK_PATTERNS)
+
+
+def _extract_structured_answer(raw: str) -> str:
+    cleaned = raw.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.IGNORECASE | re.DOTALL).strip()
+    if cleaned.startswith("{"):
+        try:
+            parsed = json.loads(cleaned)
+        except json.JSONDecodeError:
+            parsed = None
+        if isinstance(parsed, dict) and isinstance(parsed.get("in_scope"), bool):
+            if not parsed["in_scope"]:
+                logger.warning("agent output rejected by structured in_scope=false")
+                return SCOPE_REFUSAL_MESSAGE
+            answer = parsed.get("answer")
+            if isinstance(answer, str):
+                return _guard_output(answer.strip())
+    return _guard_output(raw)
+
+
+def _guard_output(content: str) -> str:
+    if not content:
+        return content
+    lowered = content.casefold()
+    if "```" in content or any(marker in lowered for marker in _PROMPT_LEAK_MARKERS):
+        logger.warning("agent output blocked by guardrail")
+        return SCOPE_REFUSAL_MESSAGE
+    return content
+
+
 def _history(conversation: Conversation) -> list[dict[str, str]]:
     rows = list(
         conversation.messages.order_by("-id").values("role", "content")[
@@ -74,7 +142,17 @@ def _history(conversation: Conversation) -> list[dict[str, str]]:
         ]
     )
     rows.reverse()
-    return [{"role": row["role"], "content": row["content"]} for row in rows]
+    return [
+        {
+            "role": row["role"],
+            "content": (
+                _wrap_user_content(row["content"])
+                if row["role"] == "user"
+                else row["content"]
+            ),
+        }
+        for row in rows
+    ]
 
 
 def _parse_arguments(call: Any) -> dict[str, Any]:
@@ -138,7 +216,17 @@ def _completion(
     if tools:
         kwargs["tools"] = tools
         kwargs["tool_choice"] = "auto"
-    return litellm.completion(**kwargs)
+        return litellm.completion(**kwargs)
+
+    messages_with_json = _with_instruction(messages, prompts.STRUCTURED_OUTPUT_INSTRUCTION)
+    kwargs["messages"] = messages_with_json
+    kwargs["response_format"] = {"type": "json_object"}
+    try:
+        return litellm.completion(**kwargs)
+    except litellm.BadRequestError:
+        kwargs["messages"] = messages
+        kwargs.pop("response_format", None)
+        return litellm.completion(**kwargs)
 
 
 def _has_tool_error(results: list[ToolResult]) -> bool:
@@ -179,7 +267,25 @@ def run_agent(
         selected_cities=selected_cities,
     )
     messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
-    messages.extend(_history(conversation))
+    history = _history(conversation)
+    messages.extend(history)
+
+    last_user_raw = (
+        conversation.messages.filter(role=Message.Role.USER)
+        .order_by("-id")
+        .values_list("content", flat=True)
+        .first()
+        or ""
+    )
+    if _is_blocked_input(last_user_raw):
+        logger.warning("agent input blocked by prefilter")
+        return AgentOutcome(
+            content=SCOPE_REFUSAL_MESSAGE,
+            status=AgentRun.Status.OK,
+            iterations=0,
+            latency_ms=elapsed(),
+            model=model,
+        )
 
     records: list[ToolCallRecord] = []
     status: str = AgentRun.Status.OK
@@ -262,6 +368,9 @@ def run_agent(
             else LLM_ERROR_MESSAGE
         )
         status = AgentRun.Status.LLM_ERROR
+
+    if content and status not in {AgentRun.Status.LLM_ERROR, AgentRun.Status.NOT_CONFIGURED}:
+        content = _extract_structured_answer(content)
 
     if not content and status not in {AgentRun.Status.LLM_ERROR, AgentRun.Status.NOT_CONFIGURED}:
         content = EMPTY_ANSWER_MESSAGE

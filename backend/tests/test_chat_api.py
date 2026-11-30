@@ -60,9 +60,9 @@ def test_post_with_csrf_token_is_accepted(db, fake_answer):
     client = Client(enforce_csrf_checks=True)
     list_client = Client()
     list_client.get("/api/csrf/")
-    token = list_client.cookies["csrftoken"].value
+    token = list_client.cookies["wd_csrf"].value
 
-    client.cookies["csrftoken"] = token
+    client.cookies["wd_csrf"] = token
     response = client.post(
         MESSAGES_URL,
         {"content": "¿Cuál fue el promedio en Madrid?"},
@@ -105,9 +105,13 @@ def test_message_creates_conversation_and_returns_evidence(db, fake_answer):
 
 
 def test_message_appends_to_existing_conversation(db, fake_answer):
-    conversation = Conversation.objects.create(title="Título existente")
+    client = Client()
+    client.get(LIST_URL)
+    conversation = Conversation.objects.create(
+        title="Título existente", session_key=client.session.session_key
+    )
 
-    response = Client().post(
+    response = client.post(
         MESSAGES_URL,
         {"conversation_id": conversation.id, "content": "otra pregunta"},
         content_type="application/json",
@@ -151,12 +155,15 @@ def test_stale_conversation_id_is_404(db, fake_answer):
 
 
 def test_list_returns_newest_first_with_message_count(db):
-    old = Conversation.objects.create(title="vieja")
-    new = Conversation.objects.create(title="nueva")
+    client = Client()
+    client.get(LIST_URL)
+    session_key = client.session.session_key
+    old = Conversation.objects.create(title="vieja", session_key=session_key)
+    new = Conversation.objects.create(title="nueva", session_key=session_key)
     Message.objects.create(conversation=new, role=Message.Role.USER, content="a")
     Message.objects.create(conversation=new, role=Message.Role.ASSISTANT, content="b")
 
-    payload = Client().get(LIST_URL).json()
+    payload = client.get(LIST_URL).json()
 
     assert [item["title"] for item in payload["results"]] == ["nueva", "vieja"]
     assert payload["results"][0]["message_count"] == 2
@@ -165,12 +172,13 @@ def test_list_returns_newest_first_with_message_count(db):
 
 
 def test_detail_returns_history_with_runs(db, fake_answer):
-    Client().post(
+    client = Client()
+    client.post(
         MESSAGES_URL, {"content": "promedio"}, content_type="application/json"
     )
     conversation = Conversation.objects.get()
 
-    payload = Client().get(f"{LIST_URL}{conversation.id}/").json()
+    payload = client.get(f"{LIST_URL}{conversation.id}/").json()
 
     assert len(payload["messages"]) == 2
     assistant_message = payload["messages"][1]
@@ -183,10 +191,11 @@ def test_detail_of_missing_conversation_is_404(db):
 
 
 def test_delete_removes_the_conversation_and_its_messages(db, fake_answer):
-    Client().post(MESSAGES_URL, {"content": "hola"}, content_type="application/json")
+    client = Client()
+    client.post(MESSAGES_URL, {"content": "hola"}, content_type="application/json")
     conversation = Conversation.objects.get()
 
-    response = Client().delete(f"{LIST_URL}{conversation.id}/")
+    response = client.delete(f"{LIST_URL}{conversation.id}/")
 
     assert response.status_code == 204
     assert Conversation.objects.count() == 0
@@ -224,3 +233,48 @@ def test_invalid_timezone_is_rejected(db, fake_answer):
     )
 
     assert response.status_code == 400
+
+
+def test_conversations_are_isolated_by_session(db, fake_answer):
+    owner = Client()
+    other = Client()
+
+    created = owner.post(
+        MESSAGES_URL, {"content": "hola"}, content_type="application/json"
+    ).json()
+    conv_id = created["conversation"]["id"]
+
+    assert other.get(LIST_URL).json()["results"] == []
+    assert other.get(f"{LIST_URL}{conv_id}/").status_code == 404
+    assert other.delete(f"{LIST_URL}{conv_id}/").status_code == 404
+    assert (
+        other.post(
+            MESSAGES_URL,
+            {"content": "otro", "conversation_id": conv_id},
+            content_type="application/json",
+        ).status_code
+        == 404
+    )
+    assert Conversation.objects.count() == 1
+
+
+def test_chat_endpoint_is_rate_limited(db, fake_answer, monkeypatch):
+    from django.core.cache import cache
+    from rest_framework.throttling import ScopedRateThrottle
+
+    cache.clear()
+    monkeypatch.setattr(ScopedRateThrottle, "get_rate", lambda self: "2/min")
+
+    client = Client()
+    assert (
+        client.post(MESSAGES_URL, {"content": "uno"}, content_type="application/json").status_code
+        == 201
+    )
+    assert (
+        client.post(MESSAGES_URL, {"content": "dos"}, content_type="application/json").status_code
+        == 201
+    )
+    limited = client.post(
+        MESSAGES_URL, {"content": "tres"}, content_type="application/json"
+    )
+    assert limited.status_code == 429

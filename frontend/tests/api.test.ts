@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const CSRF_COOKIE = "csrftoken=tok123";
+const CSRF_COOKIE = "wd_csrf=tok123";
 
 type FetchCall = { input: string; init: RequestInit };
 

@@ -3,6 +3,7 @@ from django.db import models
 
 class Conversation(models.Model):
     title = models.CharField(max_length=160, blank=True)
+    session_key = models.CharField(max_length=40, db_index=True, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True, db_index=True)
 

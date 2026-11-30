@@ -12,7 +12,7 @@ import {
 import { conversations, detailFixture } from "./fixtures";
 
 beforeEach(() => {
-  vi.stubGlobal("document", { cookie: "csrftoken=tok123" });
+  vi.stubGlobal("document", { cookie: "wd_csrf=tok123" });
 });
 
 afterEach(() => {

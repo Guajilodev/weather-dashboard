@@ -49,7 +49,7 @@ function describeDetail(detail: unknown): string {
 let csrfReady: Promise<void> | null = null;
 
 async function ensureCsrfToken(): Promise<void> {
-  if (readCookie("csrftoken")) {
+  if (readCookie("wd_csrf")) {
     return;
   }
   csrfReady ??= fetch("/api/csrf/", { credentials: "same-origin" }).then(() => undefined);
@@ -78,7 +78,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (method !== "GET" && method !== "HEAD") {
     await ensureCsrfToken();
-    const token = readCookie("csrftoken");
+    const token = readCookie("wd_csrf");
     if (token) {
       headers.set("X-CSRFToken", token);
     }
