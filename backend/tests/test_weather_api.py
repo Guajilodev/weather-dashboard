@@ -227,3 +227,25 @@ def test_csv_export_rejects_post_with_json_405(client, db):
 
     assert response.status_code == 405
     assert response.json()["error"]["status"] == 405
+
+
+def test_weather_list_date_filter_respects_tz_param(client, db):
+    from datetime import datetime, timezone as dt_timezone
+
+    WeatherData.objects.create(
+        city="Bogotá",
+        temperature=Decimal("16.00"),
+        humidity=70,
+        wind_speed=Decimal("2.00"),
+        timestamp=datetime(2026, 11, 30, 1, 0, tzinfo=dt_timezone.utc),
+    )
+
+    utc_count = client.get(LIST_URL, {"from": "2026-11-29", "to": "2026-11-29"}).json()["count"]
+    bogota_count = client.get(
+        LIST_URL, {"from": "2026-11-29", "to": "2026-11-29", "tz": "America/Bogota"}
+    ).json()["count"]
+    invalid = client.get(LIST_URL, {"tz": "Invalid/Zone"})
+
+    assert utc_count == 0
+    assert bogota_count == 1
+    assert invalid.status_code == 400

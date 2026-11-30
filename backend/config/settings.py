@@ -93,8 +93,12 @@ OPENWEATHER_API_KEY = env_str("OPENWEATHER_API_KEY", "")
 OPENWEATHER_BASE_URL = env_str(
     "OPENWEATHER_BASE_URL", "https://api.openweathermap.org/data/2.5/weather"
 )
+OPENWEATHER_FORECAST_URL = env_str(
+    "OPENWEATHER_FORECAST_URL", "https://api.openweathermap.org/data/2.5/forecast"
+)
 OPENWEATHER_TIMEOUT_SECONDS = env_float("OPENWEATHER_TIMEOUT_SECONDS", 5.0)
 OPENWEATHER_UNITS = env_str("OPENWEATHER_UNITS", "metric")
+WEATHER_FORECAST_CACHE_TTL_SECONDS = env_int("WEATHER_FORECAST_CACHE_TTL_SECONDS", 1800)
 
 CACHES = {
     "default": {

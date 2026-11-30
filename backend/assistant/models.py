@@ -8,8 +8,6 @@ class Conversation(models.Model):
 
     class Meta:
         ordering = ["-updated_at"]
-        verbose_name = "conversation"
-        verbose_name_plural = "conversations"
 
     def __str__(self) -> str:
         return self.title or f"Conversation #{self.pk}"
@@ -30,8 +28,6 @@ class Message(models.Model):
     class Meta:
         ordering = ["id"]
         indexes = [models.Index(fields=["conversation", "id"], name="message_conv_id")]
-        verbose_name = "message"
-        verbose_name_plural = "messages"
 
     def __str__(self) -> str:
         return f"{self.role}: {self.content[:40]}"
@@ -47,9 +43,6 @@ class AgentRun(models.Model):
         ITERATION_LIMIT = "iteration_limit", "iteration_limit"
         NOT_CONFIGURED = "not_configured", "not_configured"
 
-    conversation = models.ForeignKey(
-        Conversation, related_name="runs", on_delete=models.CASCADE
-    )
     message = models.OneToOneField(
         Message, related_name="run", on_delete=models.CASCADE
     )
@@ -57,15 +50,11 @@ class AgentRun(models.Model):
     status = models.CharField(max_length=24, choices=Status.choices)
     iterations = models.PositiveSmallIntegerField(default=0)
     latency_ms = models.PositiveIntegerField(default=0)
-    # Exception class name only. Never the message: provider errors can echo
-    # request headers, and those contain the API key.
     error = models.CharField(max_length=300, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["-id"]
-        verbose_name = "agent run"
-        verbose_name_plural = "agent runs"
 
     def __str__(self) -> str:
         return f"run #{self.pk} {self.status} ({self.iterations} iters)"
@@ -83,8 +72,6 @@ class ToolCall(models.Model):
 
     class Meta:
         ordering = ["id"]
-        verbose_name = "tool call"
-        verbose_name_plural = "tool calls"
 
     def __str__(self) -> str:
         return f"{self.name} -> {self.result_count} rows"

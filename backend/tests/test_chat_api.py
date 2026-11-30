@@ -10,14 +10,21 @@ MESSAGES_URL = "/api/chat/messages/"
 
 @pytest.fixture
 def fake_answer(monkeypatch):
-    def _answer(conversation: Conversation) -> tuple[Message, AgentRun]:
+    calls: list[dict] = []
+
+    def _answer(
+        conversation: Conversation,
+        *,
+        selected_cities: list[str] | None = None,
+        tz=None,
+    ) -> tuple[Message, AgentRun]:
+        calls.append({"selected_cities": list(selected_cities or []), "tz": tz})
         message = Message.objects.create(
             conversation=conversation,
             role=Message.Role.ASSISTANT,
             content="En Madrid el promedio fue 20.0 °C sobre 3 observaciones.",
         )
         run = AgentRun.objects.create(
-            conversation=conversation,
             message=message,
             model="groq/openai/gpt-oss-120b",
             status=AgentRun.Status.OK,
@@ -35,6 +42,7 @@ def fake_answer(monkeypatch):
         return message, run
 
     monkeypatch.setattr(assistant_views, "answer", _answer)
+    return calls
 
 
 def test_post_without_csrf_token_is_rejected(db):
@@ -194,3 +202,29 @@ def test_create_empty_conversation(db):
 
     assert response.status_code == 201
     assert response.json()["message_count"] == 0
+
+
+def test_selected_cities_are_normalized_and_forwarded(db, fake_answer):
+    response = Client().post(
+        MESSAGES_URL,
+        {
+            "content": "¿Es buen día para correr?",
+            "selected_cities": ["Madrid", "madrid", "Lima"],
+            "timezone": "America/Bogota",
+        },
+        content_type="application/json",
+    )
+
+    assert response.status_code == 201
+    assert fake_answer[0]["selected_cities"] == ["Madrid", "Lima"]
+    assert fake_answer[0]["tz"].key == "America/Bogota"
+
+
+def test_invalid_timezone_is_rejected(db, fake_answer):
+    response = Client().post(
+        MESSAGES_URL,
+        {"content": "hola", "timezone": "Mars/Olympus"},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 400

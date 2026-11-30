@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from datetime import date, timedelta
 from typing import Any
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.core.cache import cache
@@ -29,6 +30,7 @@ from weather.validation import (
     normalize_city,
     normalize_city_list,
     parse_date_param,
+    parse_timezone,
     to_aware_end,
     to_aware_start,
 )
@@ -38,23 +40,26 @@ logger = logging.getLogger("weather.api")
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
 
-def _parse_weather_filters(request: Request) -> tuple[str | None, date | None, date | None]:
+def _parse_weather_filters(
+    request: Request,
+) -> tuple[str | None, date | None, date | None, ZoneInfo]:
     city_raw = request.query_params.get("city")
     city = normalize_city(city_raw) if city_raw else None
     date_from = parse_date_param(request.query_params.get("from"), field="from")
     date_to = parse_date_param(request.query_params.get("to"), field="to")
+    tz = parse_timezone(request.query_params.get("tz"))
     if date_from and date_to and date_from > date_to:
         raise ValidationError("El rango es inválido: 'from' es posterior a 'to'.")
-    return city, date_from, date_to
+    return city, date_from, date_to, tz
 
 
 class WeatherListView(APIView):
     def get(self, request: Request) -> Response:
-        city, date_from, date_to = _parse_weather_filters(request)
+        city, date_from, date_to, tz = _parse_weather_filters(request)
         queryset = queries.weather_queryset(
             city=city,
-            since=to_aware_start(date_from) if date_from else None,
-            until=to_aware_end(date_to) if date_to else None,
+            since=to_aware_start(date_from, tz) if date_from else None,
+            until=to_aware_end(date_to, tz) if date_to else None,
         )
 
         paginator = WeatherPagination()
@@ -98,11 +103,11 @@ def _ascii_slug(value: str) -> str:
 
 class WeatherExportView(APIView):
     def get(self, request: Request) -> StreamingHttpResponse:
-        city, date_from, date_to = _parse_weather_filters(request)
+        city, date_from, date_to, tz = _parse_weather_filters(request)
         queryset = queries.export_queryset(
             city=city,
-            since=to_aware_start(date_from) if date_from else None,
-            until=to_aware_end(date_to) if date_to else None,
+            since=to_aware_start(date_from, tz) if date_from else None,
+            until=to_aware_end(date_to, tz) if date_to else None,
         )
 
         stamp = timezone.now().strftime("%Y%m%d-%H%M%S")

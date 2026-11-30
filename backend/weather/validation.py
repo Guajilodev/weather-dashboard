@@ -1,6 +1,7 @@
 import re
-from datetime import date, datetime, time, timezone as dt_timezone
+from datetime import date, datetime, time, timezone as dt_timezone, tzinfo
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -60,12 +61,21 @@ def parse_date_param(raw: str | None, *, field: str) -> date | None:
         raise ValidationError(f"{field} debe tener formato AAAA-MM-DD.") from exc
 
 
-def to_aware_start(value: date) -> datetime:
-    return datetime.combine(value, time.min, tzinfo=dt_timezone.utc)
+def parse_timezone(raw: str | None) -> ZoneInfo:
+    if raw is None or not str(raw).strip():
+        return ZoneInfo("UTC")
+    try:
+        return ZoneInfo(str(raw).strip())
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValidationError("La zona horaria no es válida.") from exc
 
 
-def to_aware_end(value: date) -> datetime:
-    return datetime.combine(value, time.max, tzinfo=dt_timezone.utc)
+def to_aware_start(value: date, tz: tzinfo = dt_timezone.utc) -> datetime:
+    return datetime.combine(value, time.min, tzinfo=tz).astimezone(dt_timezone.utc)
+
+
+def to_aware_end(value: date, tz: tzinfo = dt_timezone.utc) -> datetime:
+    return datetime.combine(value, time.max, tzinfo=tz).astimezone(dt_timezone.utc)
 
 
 def iso_z(moment: datetime) -> str:

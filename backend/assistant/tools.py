@@ -1,16 +1,27 @@
 import json
 import logging
 import time
+from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date
-from typing import Any, Callable, Literal
+from datetime import date, timezone as dt_timezone, tzinfo
+from typing import Any, Literal
 
 from django.conf import settings
+from django.core.cache import cache
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Avg, Count, Max, Min, QuerySet
-from pydantic import BaseModel, ConfigDict, Field, ValidationError as PydanticValidationError
+from django.db.models.functions import Upper
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError as PydanticValidationError,
+    model_validator,
+)
 
 from weather.models import WeatherData
+from weather.services import openweather
 from weather.validation import (
     iso_z,
     normalize_city,
@@ -20,58 +31,81 @@ from weather.validation import (
 
 logger = logging.getLogger("assistant.tools")
 
-METRIC_FIELDS: dict[str, str] = {
-    "temperature": "temperature",
-    "humidity": "humidity",
-    "wind_speed": "wind_speed",
-}
-
 METRIC_UNITS: dict[str, str] = {
     "temperature": "°C",
     "humidity": "%",
     "wind_speed": "m/s",
 }
 
+_FORECAST_CACHE_PREFIX = "forecast"
 
-# ---------------------------------------------------------------------------
-# Argument schemas
-# ---------------------------------------------------------------------------
-class ConsultarClimaArgs(BaseModel):
+
+class _DateRangeArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    city: str | None = Field(
-        default=None,
-        description="Nombre de la ciudad. Si falta, la tool lo reporta y el "
-        "asistente debe pedirlo en vez de adivinar.",
-    )
     date_from: date | None = Field(
-        default=None, description="Fecha inicial inclusive, formato AAAA-MM-DD."
+        default=None, description="Fecha inicial inclusive en formato AAAA-MM-DD."
     )
     date_to: date | None = Field(
-        default=None, description="Fecha final inclusive, formato AAAA-MM-DD."
+        default=None, description="Fecha final inclusive en formato AAAA-MM-DD."
+    )
+
+    @model_validator(mode="after")
+    def validate_date_range(self) -> "_DateRangeArgs":
+        if self.date_from and self.date_to and self.date_from > self.date_to:
+            raise ValueError("date_from no puede ser posterior a date_to.")
+        return self
+
+
+class ConsultarClimaArgs(_DateRangeArgs):
+    city: str | None = Field(
+        default=None,
+        description="Nombre de la ciudad, por ejemplo 'Madrid'. Si falta, la tool lo indica.",
     )
     limit: int = Field(
-        default=10, ge=1, le=50, description="Cantidad máxima de filas a devolver."
+        default=10, ge=1, le=50, description="Cantidad máxima de filas a devolver (por defecto 10)."
     )
 
 
-class CalcularEstadisticaArgs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    city: str = Field(description="Nombre de la ciudad sobre la que calcular.")
+class CalcularEstadisticaArgs(_DateRangeArgs):
+    city: str = Field(description="Nombre de la ciudad.")
     metric: Literal["temperature", "humidity", "wind_speed"] = Field(
         description="Métrica a agregar."
     )
     aggregation: Literal["avg", "min", "max"] = Field(
         description="Operación de agregación."
     )
-    date_from: date | None = Field(default=None, description="Desde, AAAA-MM-DD.")
-    date_to: date | None = Field(default=None, description="Hasta, AAAA-MM-DD.")
 
 
-# ---------------------------------------------------------------------------
-# Result envelope
-# ---------------------------------------------------------------------------
+class CompararCiudadesArgs(_DateRangeArgs):
+    cities: list[str] = Field(
+        min_length=2,
+        max_length=6,
+        description="Lista de 2 a 6 ciudades a comparar.",
+    )
+    metric: Literal["temperature", "humidity", "wind_speed"] = Field(
+        description="Métrica a comparar."
+    )
+    aggregation: Literal["avg", "min", "max"] = Field(
+        default="avg", description="Operación de agregación (por defecto 'avg')."
+    )
+
+
+class ConsultarPronosticoArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    city: str | None = Field(
+        default=None,
+        description="Nombre de la ciudad para consultar el pronóstico.",
+    )
+    days: int = Field(
+        default=3,
+        ge=1,
+        le=5,
+        description="Cantidad de días de pronóstico a incluir (1 a 5, por defecto 3).",
+    )
+
+
 @dataclass
 class ToolResult:
     name: str
@@ -85,21 +119,43 @@ class ToolResult:
     latency_ms: int = 0
 
     def to_model_payload(self) -> str:
-        payload = {
+        payload: dict[str, Any] = {
             "ok": self.ok,
             "tool": self.name,
             "filters": self.filters,
             "row_count": self.count,
-            "data": self.data,
+            "data": dict(self.data),
         }
         if self.error:
             payload["error"] = self.error
+        if self.detail:
+            payload["detail"] = self.detail
         if self.requires_clarification:
             payload["requires_clarification"] = True
-        text = json.dumps(payload, ensure_ascii=False, default=str)
+
         limit = settings.AGENT_TOOL_PAYLOAD_MAX_CHARS
+        text = json.dumps(payload, ensure_ascii=False, default=str)
+        if len(text) <= limit:
+            return text
+
+        rows = list(payload["data"].get("rows") or [])
+        while rows and len(text) > limit:
+            rows.pop()
+            payload["data"]["rows"] = rows
+            payload["data"]["returned"] = len(rows)
+            payload["truncated"] = True
+            text = json.dumps(payload, ensure_ascii=False, default=str)
+
         if len(text) > limit:
-            text = text[: limit - 60] + '", "truncated": true}'
+            compact = {
+                "ok": self.ok,
+                "tool": self.name,
+                "row_count": self.count,
+                "truncated": True,
+            }
+            if self.error:
+                compact["error"] = self.error
+            text = json.dumps(compact, ensure_ascii=False, default=str)
         return text
 
     def to_summary(self) -> dict[str, Any]:
@@ -110,14 +166,9 @@ class ToolResult:
             summary["requires_clarification"] = True
         if "value" in self.data:
             summary["value"] = self.data["value"]
-            # The unit travels with the number. Without it the UI can only render
-            # a bare 21.4, and a temperature without °C is a different kind of
-            # wrong from a temperature that is missing.
             if "unit" in self.data:
                 summary["unit"] = self.data["unit"]
         if self.data.get("rows"):
-            # A handful of rows is enough for a human to confirm grounding; the
-            # full set stays in the conversation stream only.
             summary["sample_rows"] = self.data["rows"][:3]
         return summary
 
@@ -139,17 +190,20 @@ def _validation_failure(name: str, detail: str) -> ToolResult:
         ok=False,
         error="invalid_arguments",
         detail=detail,
-        requires_clarification=False,
     )
 
 
 def _apply_date_filters(
-    queryset: QuerySet[WeatherData], date_from: date | None, date_to: date | None
+    queryset: QuerySet[WeatherData],
+    date_from: date | None,
+    date_to: date | None,
+    *,
+    tz: tzinfo = dt_timezone.utc,
 ) -> QuerySet[WeatherData]:
     if date_from:
-        queryset = queryset.filter(timestamp__gte=to_aware_start(date_from))
+        queryset = queryset.filter(timestamp__gte=to_aware_start(date_from, tz))
     if date_to:
-        queryset = queryset.filter(timestamp__lte=to_aware_end(date_to))
+        queryset = queryset.filter(timestamp__lte=to_aware_end(date_to, tz))
     return queryset
 
 
@@ -163,10 +217,9 @@ def _filters_dict(
     }
 
 
-# ---------------------------------------------------------------------------
-# consultar_clima
-# ---------------------------------------------------------------------------
-def consultar_clima(raw_args: dict[str, Any]) -> ToolResult:
+def consultar_clima(
+    raw_args: dict[str, Any], *, tz: tzinfo = dt_timezone.utc
+) -> ToolResult:
     started = time.monotonic()
     name = "consultar_clima"
 
@@ -192,13 +245,16 @@ def consultar_clima(raw_args: dict[str, Any]) -> ToolResult:
         return _validation_failure(name, "; ".join(exc.messages))
 
     queryset = _apply_date_filters(
-        WeatherData.objects.filter(city__iexact=city), args.date_from, args.date_to
+        WeatherData.objects.filter(city__iexact=city),
+        args.date_from,
+        args.date_to,
+        tz=tz,
     )
     total = queryset.count()
 
     rows = [
         _row_payload(row)
-        for row in queryset.order_by("-timestamp").values(
+        for row in queryset.order_by("-timestamp", "-id").values(
             "id", "city", "temperature", "humidity", "wind_speed", "timestamp"
         )[: args.limit]
     ]
@@ -225,9 +281,6 @@ def consultar_clima(raw_args: dict[str, Any]) -> ToolResult:
     )
 
 
-# ---------------------------------------------------------------------------
-# calcular_estadistica
-# ---------------------------------------------------------------------------
 _AGGREGATIONS: dict[str, Callable[[str], Any]] = {
     "avg": Avg,
     "min": Min,
@@ -235,7 +288,9 @@ _AGGREGATIONS: dict[str, Callable[[str], Any]] = {
 }
 
 
-def calcular_estadistica(raw_args: dict[str, Any]) -> ToolResult:
+def calcular_estadistica(
+    raw_args: dict[str, Any], *, tz: tzinfo = dt_timezone.utc
+) -> ToolResult:
     started = time.monotonic()
     name = "calcular_estadistica"
 
@@ -249,13 +304,14 @@ def calcular_estadistica(raw_args: dict[str, Any]) -> ToolResult:
     except DjangoValidationError as exc:
         return _validation_failure(name, "; ".join(exc.messages))
 
-    field_name = METRIC_FIELDS[args.metric]
     aggregator = _AGGREGATIONS[args.aggregation]
-
     queryset = _apply_date_filters(
-        WeatherData.objects.filter(city__iexact=city), args.date_from, args.date_to
+        WeatherData.objects.filter(city__iexact=city),
+        args.date_from,
+        args.date_to,
+        tz=tz,
     )
-    result = queryset.aggregate(value=aggregator(field_name), samples=Count("id"))
+    result = queryset.aggregate(value=aggregator(args.metric), samples=Count("id"))
 
     samples = int(result["samples"] or 0)
     elapsed = int((time.monotonic() - started) * 1000)
@@ -310,96 +366,299 @@ def calcular_estadistica(raw_args: dict[str, Any]) -> ToolResult:
     )
 
 
-# ---------------------------------------------------------------------------
-# Registry
-# ---------------------------------------------------------------------------
-TOOL_HANDLERS: dict[str, Callable[[dict[str, Any]], ToolResult]] = {
+def comparar_ciudades(
+    raw_args: dict[str, Any], *, tz: tzinfo = dt_timezone.utc
+) -> ToolResult:
+    started = time.monotonic()
+    name = "comparar_ciudades"
+
+    try:
+        args = CompararCiudadesArgs.model_validate(raw_args or {})
+    except PydanticValidationError as exc:
+        return _validation_failure(name, exc.errors()[0].get("msg", "argumentos inválidos"))
+
+    cities: list[str] = []
+    seen: set[str] = set()
+    for raw_city in args.cities:
+        try:
+            city = normalize_city(raw_city)
+        except DjangoValidationError as exc:
+            return _validation_failure(name, "; ".join(exc.messages))
+        key = city.casefold()
+        if key not in seen:
+            seen.add(key)
+            cities.append(city)
+
+    if len(cities) < 2:
+        return _validation_failure(name, "Se necesitan al menos 2 ciudades distintas para comparar.")
+
+    aggregator = _AGGREGATIONS[args.aggregation]
+    queryset = _apply_date_filters(
+        WeatherData.objects.annotate(city_upper=Upper("city")).filter(
+            city_upper__in=[city.upper() for city in cities]
+        ),
+        args.date_from,
+        args.date_to,
+        tz=tz,
+    )
+    rows = list(
+        queryset.values("city").annotate(
+            value=aggregator(args.metric),
+            samples=Count("id"),
+        )
+    )
+
+    elapsed = int((time.monotonic() - started) * 1000)
+    filters = {
+        "cities": cities,
+        "metric": args.metric,
+        "aggregation": args.aggregation,
+        "date_from": args.date_from.isoformat() if args.date_from else None,
+        "date_to": args.date_to.isoformat() if args.date_to else None,
+    }
+
+    if not rows:
+        return ToolResult(
+            name=name,
+            ok=False,
+            error="no_data",
+            detail="No hay observaciones para las ciudades y el rango indicados.",
+            count=0,
+            filters=filters,
+            latency_ms=elapsed,
+        )
+
+    ranking = sorted(
+        (
+            {
+                "city": row["city"],
+                "value": round(float(row["value"]), 2),
+                "samples": int(row["samples"]),
+            }
+            for row in rows
+            if row["value"] is not None
+        ),
+        key=lambda item: item["value"],
+        reverse=True,
+    )
+    found_keys = {item["city"].casefold() for item in ranking}
+    missing = [city for city in cities if city.casefold() not in found_keys]
+    total_samples = sum(item["samples"] for item in ranking)
+
+    return ToolResult(
+        name=name,
+        ok=True,
+        data={
+            "metric": args.metric,
+            "aggregation": args.aggregation,
+            "unit": METRIC_UNITS[args.metric],
+            "ranking": ranking,
+            "missing_cities": missing,
+        },
+        count=total_samples,
+        filters=filters,
+        latency_ms=elapsed,
+    )
+
+
+def _serialize_slot(slot: openweather.ForecastSlot) -> dict[str, Any]:
+    return {
+        "at": slot.at.isoformat(),
+        "date": slot.at.date().isoformat(),
+        "temperature": float(slot.temperature),
+        "humidity": slot.humidity,
+        "wind_speed": float(slot.wind_speed),
+        "rain_probability": slot.rain_probability,
+        "description": slot.description,
+    }
+
+
+def _summarize_forecast(slots: list[dict[str, Any]], days: int) -> dict[str, Any]:
+    by_day: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for slot in slots:
+        by_day[slot["date"]].append(slot)
+
+    daily: list[dict[str, Any]] = []
+    for day_key in sorted(by_day)[:days]:
+        day_slots = by_day[day_key]
+        descriptions = [s["description"] for s in day_slots if s["description"]]
+        top_condition = Counter(descriptions).most_common(1)[0][0] if descriptions else ""
+        daily.append(
+            {
+                "date": day_key,
+                "temp_min": round(min(s["temperature"] for s in day_slots), 1),
+                "temp_max": round(max(s["temperature"] for s in day_slots), 1),
+                "humidity_avg": round(
+                    sum(s["humidity"] for s in day_slots) / len(day_slots)
+                ),
+                "wind_max": round(max(s["wind_speed"] for s in day_slots), 1),
+                "rain_probability_max": max(s["rain_probability"] for s in day_slots),
+                "condition": top_condition,
+            }
+        )
+
+    return {
+        "units": {"temperature": "°C", "humidity": "%", "wind_speed": "m/s", "rain_probability": "%"},
+        "next_hours": slots[:4],
+        "daily": daily,
+    }
+
+
+def consultar_pronostico(
+    raw_args: dict[str, Any], *, tz: tzinfo = dt_timezone.utc
+) -> ToolResult:
+    started = time.monotonic()
+    name = "consultar_pronostico"
+
+    try:
+        args = ConsultarPronosticoArgs.model_validate(raw_args or {})
+    except PydanticValidationError as exc:
+        return _validation_failure(name, exc.errors()[0].get("msg", "argumentos inválidos"))
+
+    if not args.city:
+        return ToolResult(
+            name=name,
+            ok=False,
+            error="missing_city",
+            detail="Falta la ciudad para consultar el pronóstico.",
+            requires_clarification=True,
+            filters={"city": None, "days": args.days},
+            latency_ms=int((time.monotonic() - started) * 1000),
+        )
+
+    try:
+        city = normalize_city(args.city)
+    except DjangoValidationError as exc:
+        return _validation_failure(name, "; ".join(exc.messages))
+
+    filters = {"city": city, "days": args.days}
+    cache_key = f"{_FORECAST_CACHE_PREFIX}:{city.casefold()}"
+    cached_slots = cache.get(cache_key)
+
+    if cached_slots is None:
+        if not openweather.is_configured():
+            return ToolResult(
+                name=name,
+                ok=False,
+                error="provider_not_configured",
+                detail="OPENWEATHER_API_KEY no está configurada para pronósticos futuros.",
+                filters=filters,
+                latency_ms=int((time.monotonic() - started) * 1000),
+            )
+        try:
+            raw_slots = openweather.fetch_forecast(city)
+        except openweather.CityNotFound:
+            return ToolResult(
+                name=name,
+                ok=False,
+                error="no_data",
+                detail=f"No se encontró pronóstico para {city}.",
+                filters=filters,
+                latency_ms=int((time.monotonic() - started) * 1000),
+            )
+        except openweather.OpenWeatherError as exc:
+            return ToolResult(
+                name=name,
+                ok=False,
+                error="provider_unavailable",
+                detail=str(exc),
+                filters=filters,
+                latency_ms=int((time.monotonic() - started) * 1000),
+            )
+
+        cached_slots = [_serialize_slot(slot) for slot in raw_slots]
+        cache.set(cache_key, cached_slots, settings.WEATHER_FORECAST_CACHE_TTL_SECONDS)
+
+    summary = _summarize_forecast(cached_slots, args.days)
+    elapsed = int((time.monotonic() - started) * 1000)
+
+    return ToolResult(
+        name=name,
+        ok=True,
+        data=summary,
+        count=len(summary["daily"]),
+        filters=filters,
+        latency_ms=elapsed,
+    )
+
+
+def _tool_definition(name: str, description: str, model: type[BaseModel]) -> dict[str, Any]:
+    raw_schema = model.model_json_schema()
+    properties: dict[str, Any] = {}
+    for prop_name, prop in raw_schema.get("properties", {}).items():
+        cleaned = dict(prop)
+        if "anyOf" in cleaned:
+            non_null = [branch for branch in cleaned.pop("anyOf") if branch.get("type") != "null"]
+            if non_null:
+                cleaned.update(non_null[0])
+        cleaned.pop("title", None)
+        cleaned.pop("default", None)
+        cleaned.pop("format", None)
+        properties[prop_name] = cleaned
+
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": description,
+            "parameters": {
+                "type": "object",
+                "properties": properties,
+                "required": raw_schema.get("required", []),
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+TOOL_HANDLERS: dict[str, Callable[..., ToolResult]] = {
     "consultar_clima": consultar_clima,
     "calcular_estadistica": calcular_estadistica,
+    "comparar_ciudades": comparar_ciudades,
+    "consultar_pronostico": consultar_pronostico,
 }
 
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
-    {
-        "type": "function",
-        "function": {
-            "name": "consultar_clima",
-            "description": (
-                "Devuelve observaciones climáticas reales guardadas en la base para "
-                "una ciudad, opcionalmente acotadas por rango de fechas. Usala cuando "
-                "el usuario pida datos, listados o valores concretos. Si falta la "
-                "ciudad, la tool lo indica y hay que pedirla."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "city": {
-                        "type": "string",
-                        "description": "Nombre de la ciudad, por ejemplo 'Madrid'.",
-                    },
-                    "date_from": {
-                        "type": "string",
-                        "description": "Fecha inicial inclusive en formato AAAA-MM-DD.",
-                    },
-                    "date_to": {
-                        "type": "string",
-                        "description": "Fecha final inclusive en formato AAAA-MM-DD.",
-                    },
-                    "limit": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 50,
-                        "description": "Máximo de filas a devolver (por defecto 10).",
-                    },
-                },
-                "required": [],
-                "additionalProperties": False,
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "calcular_estadistica",
-            "description": (
-                "Calcula promedio, mínimo o máximo de una métrica para una ciudad y un "
-                "rango de fechas. La aritmética se hace en la base de datos, no en el "
-                "modelo: usala siempre que el usuario pida un número agregado."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "city": {
-                        "type": "string",
-                        "description": "Nombre de la ciudad.",
-                    },
-                    "metric": {
-                        "type": "string",
-                        "enum": ["temperature", "humidity", "wind_speed"],
-                        "description": "Métrica a agregar.",
-                    },
-                    "aggregation": {
-                        "type": "string",
-                        "enum": ["avg", "min", "max"],
-                        "description": "Operación de agregación.",
-                    },
-                    "date_from": {
-                        "type": "string",
-                        "description": "Fecha inicial inclusive en formato AAAA-MM-DD.",
-                    },
-                    "date_to": {
-                        "type": "string",
-                        "description": "Fecha final inclusive en formato AAAA-MM-DD.",
-                    },
-                },
-                "required": ["city", "metric", "aggregation"],
-                "additionalProperties": False,
-            },
-        },
-    },
+    _tool_definition(
+        "consultar_clima",
+        (
+            "Devuelve observaciones climáticas reales guardadas en la base para "
+            "una ciudad, opcionalmente acotadas por rango de fechas. Úsala para "
+            "datos puntuales o listados recientes."
+        ),
+        ConsultarClimaArgs,
+    ),
+    _tool_definition(
+        "calcular_estadistica",
+        (
+            "Calcula promedio, mínimo o máximo de una métrica para una ciudad y un "
+            "rango de fechas directamente en la base de datos."
+        ),
+        CalcularEstadisticaArgs,
+    ),
+    _tool_definition(
+        "comparar_ciudades",
+        (
+            "Compara de 2 a 6 ciudades en una sola consulta calculando promedio, "
+            "mínimo o máximo de una métrica y devolviendo el ranking ordenado."
+        ),
+        CompararCiudadesArgs,
+    ),
+    _tool_definition(
+        "consultar_pronostico",
+        (
+            "Consulta el pronóstico meteorológico de 1 a 5 días para una ciudad "
+            "(temperatura, humedad, viento, probabilidad de lluvia y condición). "
+            "Úsala para preguntas sobre hoy, mañana o recomendaciones de actividades."
+        ),
+        ConsultarPronosticoArgs,
+    ),
 ]
 
 
-def execute_tool(name: str, arguments: dict[str, Any]) -> ToolResult:
+def execute_tool(
+    name: str, arguments: dict[str, Any], *, tz: tzinfo = dt_timezone.utc
+) -> ToolResult:
     handler = TOOL_HANDLERS.get(name)
     if handler is None:
         logger.warning("unknown tool requested name=%s", name)
@@ -411,10 +670,8 @@ def execute_tool(name: str, arguments: dict[str, Any]) -> ToolResult:
         )
 
     try:
-        return handler(arguments)
+        return handler(arguments, tz=tz)
     except Exception:
-        # A tool bug must not take down the conversation; it becomes a visible,
-        # sanitised error the model can report.
         logger.exception("tool crashed name=%s", name)
         return ToolResult(
             name=name,

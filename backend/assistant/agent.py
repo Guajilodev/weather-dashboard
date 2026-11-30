@@ -3,18 +3,19 @@ import logging
 import time
 from dataclasses import dataclass, field
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import litellm
 from django.conf import settings
+from django.utils import timezone
 
 from assistant import prompts
 from assistant.models import AgentRun, Conversation, Message, ToolCall
 from assistant.tools import TOOL_DEFINITIONS, ToolResult, execute_tool
+from weather import queries
 
 logger = logging.getLogger("assistant.agent")
 
-# How much conversation the model sees. Enough for pronoun resolution, small
-# enough that a long session does not silently inflate every request.
 MAX_HISTORY_MESSAGES = 20
 
 NOT_CONFIGURED_MESSAGE = (
@@ -23,29 +24,25 @@ NOT_CONFIGURED_MESSAGE = (
 )
 
 LLM_ERROR_MESSAGE = (
-    "No pude consultar al modelo en este momento. Revisá la configuración de "
-    "`LLM_MODEL` / `LLM_API_KEY` en el backend e intentá de nuevo."
+    "No pude consultar al modelo en este momento. Revisa la configuración de "
+    "`LLM_MODEL` / `LLM_API_KEY` en el backend e intenta de nuevo."
 )
 
-# A rate limit or an overloaded provider is not a misconfiguration, and telling
-# someone to "check your API key" when the provider is simply throttling sends
-# them to debug the one thing that is correct. The persisted `error` is only ever
-# the exception class name, so that is what the message selection uses.
 PROVIDER_BUSY_MESSAGE = (
     "El proveedor del modelo está limitando el uso o tardando demasiado. La "
-    "configuración es correcta: esperá un minuto y volvé a intentar."
+    "configuración es correcta: espera un minuto y vuelve a intentar."
 )
 
-_BUSY_EXCEPTIONS = {
-    "RateLimitError",
-    "ServiceUnavailableError",
-    "Timeout",
-    "APIConnectionError",
-    "InternalServerError",
-}
+_BUSY_EXCEPTIONS = (
+    litellm.RateLimitError,
+    litellm.ServiceUnavailableError,
+    litellm.Timeout,
+    litellm.APIConnectionError,
+    litellm.InternalServerError,
+)
 
 EMPTY_ANSWER_MESSAGE = (
-    "No pude armar una respuesta con los datos disponibles. Reformulá la pregunta "
+    "No pude armar una respuesta con los datos disponibles. Reformula la pregunta "
     "indicando la ciudad y el rango de fechas."
 )
 
@@ -68,9 +65,6 @@ class AgentOutcome:
     tool_calls: list[ToolCallRecord] = field(default_factory=list)
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 def _requires_api_key() -> bool:
     return not settings.LLM_MODEL.strip().lower().startswith("ollama/")
 
@@ -95,8 +89,6 @@ def _parse_arguments(call: Any) -> dict[str, Any]:
         parsed = json.loads(raw)
         return parsed if isinstance(parsed, dict) else {}
     except (json.JSONDecodeError, TypeError):
-        # Malformed arguments are not a crash: the tool reports invalid_arguments
-        # and the model gets a chance to correct itself on the next round.
         return {}
 
 
@@ -120,18 +112,24 @@ def _assistant_payload(message: Any, tool_calls: list[Any]) -> dict[str, Any]:
     }
 
 
-def _completion(messages: list[dict[str, Any]], *, tools: list[dict] | None = None) -> Any:
+def _with_instruction(
+    messages: list[dict[str, Any]], instruction: str | None
+) -> list[dict[str, Any]]:
+    if not instruction:
+        return messages
+    system = {
+        "role": "system",
+        "content": f"{messages[0]['content']}\n\n{instruction}",
+    }
+    return [system, *messages[1:]]
+
+
+def _completion(
+    messages: list[dict[str, Any]], *, tools: list[dict[str, Any]] | None = None
+) -> Any:
     kwargs: dict[str, Any] = {
         "model": settings.LLM_MODEL,
         "messages": messages,
-        # The code states intent; LiteLLM drops what the chosen provider cannot
-        # take. Without this, Gemini 3.x rejects the whole call with
-        # UnsupportedParamsError because it does not accept `temperature` --
-        # and the failure is a 400-shaped exception, not a degraded answer, so
-        # the agent would report llm_error for every single question.
-        #
-        # Deleting `temperature` here would "fix" Gemini and silently lose the
-        # setting for OpenAI, Groq, Anthropic and Ollama, which do accept it.
         "drop_params": True,
         "temperature": settings.LLM_TEMPERATURE,
         "max_tokens": settings.LLM_MAX_OUTPUT_TOKENS,
@@ -145,12 +143,22 @@ def _completion(messages: list[dict[str, Any]], *, tools: list[dict] | None = No
     return litellm.completion(**kwargs)
 
 
-# ---------------------------------------------------------------------------
-# The loop
-# ---------------------------------------------------------------------------
-def run_agent(conversation: Conversation) -> AgentOutcome:
+def _has_tool_error(results: list[ToolResult]) -> bool:
+    return any(
+        not result.ok and not result.requires_clarification and result.error != "no_data"
+        for result in results
+    )
+
+
+def run_agent(
+    conversation: Conversation,
+    *,
+    selected_cities: list[str] | None = None,
+    tz: ZoneInfo | None = None,
+) -> AgentOutcome:
     started = time.monotonic()
     model = settings.LLM_MODEL
+    user_tz = tz or ZoneInfo("UTC")
 
     def elapsed() -> int:
         return int((time.monotonic() - started) * 1000)
@@ -166,7 +174,13 @@ def run_agent(conversation: Conversation) -> AgentOutcome:
             error="missing_api_key",
         )
 
-    messages: list[dict[str, Any]] = [{"role": "system", "content": prompts.SYSTEM_PROMPT}]
+    system_prompt = prompts.build_system_prompt(
+        timezone.now().astimezone(user_tz).date(),
+        tz_name=user_tz.key,
+        available_cities=queries.available_cities(),
+        selected_cities=selected_cities,
+    )
+    messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
     messages.extend(_history(conversation))
 
     records: list[ToolCallRecord] = []
@@ -181,13 +195,12 @@ def run_agent(conversation: Conversation) -> AgentOutcome:
         while iterations < settings.LLM_MAX_TOOL_ITERATIONS:
             iterations += 1
 
-            if pending_instruction:
-                messages.append({"role": "system", "content": pending_instruction})
-                pending_instruction = None
-
             response = _completion(
-                messages, tools=None if force_text_only else TOOL_DEFINITIONS
+                _with_instruction(messages, pending_instruction),
+                tools=None if force_text_only else TOOL_DEFINITIONS,
             )
+            pending_instruction = None
+
             message = response.choices[0].message
             tool_calls = list(getattr(message, "tool_calls", None) or [])
 
@@ -200,7 +213,7 @@ def run_agent(conversation: Conversation) -> AgentOutcome:
 
             for call in tool_calls:
                 arguments = _parse_arguments(call)
-                result = execute_tool(call.function.name, arguments)
+                result = execute_tool(call.function.name, arguments, tz=user_tz)
                 round_results.append(result)
                 records.append(
                     ToolCallRecord(
@@ -220,31 +233,35 @@ def run_agent(conversation: Conversation) -> AgentOutcome:
                 status = AgentRun.Status.CLARIFICATION
                 pending_instruction = prompts.CLARIFICATION_INSTRUCTION
                 force_text_only = True
+            elif any(result.error == "provider_not_configured" for result in round_results):
+                status = AgentRun.Status.TOOL_ERROR
+                force_text_only = True
+            elif _has_tool_error(round_results):
+                status = AgentRun.Status.TOOL_ERROR
             elif all(result.count == 0 for result in round_results):
                 status = AgentRun.Status.NO_DATA
                 pending_instruction = prompts.ABSTENTION_INSTRUCTION
                 force_text_only = True
             else:
-                pending_instruction = None
+                status = AgentRun.Status.OK
         else:
-            # Loop exhausted: one last text-only turn with whatever was confirmed.
-            messages.append(
-                {"role": "system", "content": prompts.ITERATION_LIMIT_INSTRUCTION}
+            response = _completion(
+                _with_instruction(messages, prompts.ITERATION_LIMIT_INSTRUCTION),
+                tools=None,
             )
-            response = _completion(messages, tools=None)
             content = (response.choices[0].message.content or "").strip()
             if status == AgentRun.Status.OK:
                 status = AgentRun.Status.ITERATION_LIMIT
 
     except Exception as exc:
-        # Class name only. Provider exceptions can embed request headers, and the
-        # request headers contain the API key.
         logger.error(
             "llm call failed model=%s error_type=%s", model, type(exc).__name__
         )
         error = type(exc).__name__
         content = (
-            PROVIDER_BUSY_MESSAGE if error in _BUSY_EXCEPTIONS else LLM_ERROR_MESSAGE
+            PROVIDER_BUSY_MESSAGE
+            if isinstance(exc, _BUSY_EXCEPTIONS)
+            else LLM_ERROR_MESSAGE
         )
         status = AgentRun.Status.LLM_ERROR
 
@@ -273,11 +290,13 @@ def run_agent(conversation: Conversation) -> AgentOutcome:
     )
 
 
-# ---------------------------------------------------------------------------
-# Persistence
-# ---------------------------------------------------------------------------
-def answer(conversation: Conversation) -> tuple[Message, AgentRun]:
-    outcome = run_agent(conversation)
+def answer(
+    conversation: Conversation,
+    *,
+    selected_cities: list[str] | None = None,
+    tz: ZoneInfo | None = None,
+) -> tuple[Message, AgentRun]:
+    outcome = run_agent(conversation, selected_cities=selected_cities, tz=tz)
 
     message = Message.objects.create(
         conversation=conversation,
@@ -286,7 +305,6 @@ def answer(conversation: Conversation) -> tuple[Message, AgentRun]:
     )
 
     run = AgentRun.objects.create(
-        conversation=conversation,
         message=message,
         model=outcome.model,
         status=outcome.status,
@@ -311,7 +329,6 @@ def answer(conversation: Conversation) -> tuple[Message, AgentRun]:
             ]
         )
 
-    # Touch the conversation so the sidebar orders by activity.
     conversation.save(update_fields=["updated_at"])
 
     return message, run

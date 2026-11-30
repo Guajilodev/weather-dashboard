@@ -2,7 +2,7 @@ import logging
 import math
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone as dt_timezone
+from datetime import datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -45,6 +45,16 @@ class Observation:
     observed_at: datetime
 
 
+@dataclass(frozen=True)
+class ForecastSlot:
+    at: datetime
+    temperature: Decimal
+    humidity: int
+    wind_speed: Decimal
+    rain_probability: int
+    description: str
+
+
 def _quantize(value: Any, places: str = "0.01") -> Decimal:
     if isinstance(value, bool):
         raise InvalidProviderPayload(f"valor numérico inválido: {value!r}")
@@ -60,17 +70,26 @@ def _quantize(value: Any, places: str = "0.01") -> Decimal:
         raise InvalidProviderPayload(f"valor numérico inválido: {value!r}") from exc
 
 
-def _parse_payload(payload: dict[str, Any], city: str) -> Observation:
-    parsed_at = datetime.now(tz=dt_timezone.utc)
+def _parse_dt(
+    raw_dt: Any, fallback: datetime, tz: dt_timezone = dt_timezone.utc
+) -> datetime:
+    if isinstance(raw_dt, (int, float)) and not isinstance(raw_dt, bool):
+        try:
+            return datetime.fromtimestamp(raw_dt, tz=tz)
+        except (OverflowError, OSError, ValueError):
+            return fallback
+    return fallback
 
+
+def _parse_metrics(item: dict[str, Any]) -> tuple[Decimal, int, Decimal]:
     try:
-        main = payload["main"]
+        main = item["main"]
         temperature = _quantize(main["temp"])
         humidity = int(main["humidity"])
     except (KeyError, TypeError, ValueError) as exc:
         raise InvalidProviderPayload("respuesta sin bloque 'main' utilizable") from exc
 
-    wind = payload.get("wind")
+    wind = item.get("wind")
     if wind is None:
         wind = {}
     elif not isinstance(wind, dict):
@@ -84,14 +103,13 @@ def _parse_payload(payload: dict[str, Any], city: str) -> Observation:
     if not 0 <= float(wind_speed) <= 999.99:
         raise InvalidProviderPayload(f"viento fuera de rango: {wind_speed}")
 
-    observed_at = parsed_at
-    raw_dt = payload.get("dt")
-    if isinstance(raw_dt, (int, float)) and not isinstance(raw_dt, bool):
-        try:
-            observed_at = datetime.fromtimestamp(raw_dt, tz=dt_timezone.utc)
-        except (OverflowError, OSError, ValueError):
-            observed_at = parsed_at
+    return temperature, humidity, wind_speed
 
+
+def _parse_payload(payload: dict[str, Any], city: str) -> Observation:
+    parsed_at = datetime.now(tz=dt_timezone.utc)
+    temperature, humidity, wind_speed = _parse_metrics(payload)
+    observed_at = _parse_dt(payload.get("dt"), parsed_at)
     return Observation(
         city=city,
         temperature=temperature,
@@ -101,21 +119,57 @@ def _parse_payload(payload: dict[str, Any], city: str) -> Observation:
     )
 
 
+def _parse_forecast(payload: dict[str, Any]) -> list[ForecastSlot]:
+    items = payload.get("list")
+    if not isinstance(items, list) or not items:
+        raise InvalidProviderPayload("respuesta de pronóstico sin bloques")
+
+    city_info = payload.get("city")
+    raw_offset = city_info.get("timezone", 0) if isinstance(city_info, dict) else 0
+    offset = (
+        int(raw_offset)
+        if isinstance(raw_offset, (int, float)) and not isinstance(raw_offset, bool)
+        else 0
+    )
+    city_tz = dt_timezone(timedelta(seconds=offset))
+
+    fallback = datetime.now(tz=city_tz)
+    slots: list[ForecastSlot] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        temperature, humidity, wind_speed = _parse_metrics(item)
+        raw_pop = item.get("pop", 0)
+        pop = int(round(float(raw_pop) * 100)) if isinstance(raw_pop, (int, float)) and not isinstance(raw_pop, bool) else 0
+        weather_entries = item.get("weather") or []
+        description = ""
+        if isinstance(weather_entries, list) and weather_entries and isinstance(weather_entries[0], dict):
+            description = str(weather_entries[0].get("description") or "").strip()
+        slots.append(
+            ForecastSlot(
+                at=_parse_dt(item.get("dt"), fallback, tz=city_tz),
+                temperature=temperature,
+                humidity=humidity,
+                wind_speed=wind_speed,
+                rain_probability=max(0, min(100, pop)),
+                description=description,
+            )
+        )
+
+    if not slots:
+        raise InvalidProviderPayload("respuesta de pronóstico vacía")
+    return slots
+
+
 def is_configured() -> bool:
     return bool(settings.OPENWEATHER_API_KEY.strip())
 
 
-def fetch_current(city: str) -> Observation:
+def _request_json(url: str, params: dict[str, Any], city: str) -> tuple[dict[str, Any], int, int]:
     if not is_configured():
         raise OpenWeatherNotConfigured(
             "OPENWEATHER_API_KEY no está configurada; se usa el histórico de la base."
         )
-
-    params = {
-        "q": city,
-        "appid": settings.OPENWEATHER_API_KEY,
-        "units": settings.OPENWEATHER_UNITS,
-    }
 
     last_error_name = "unknown"
 
@@ -123,7 +177,7 @@ def fetch_current(city: str) -> Observation:
         started = time.monotonic()
         try:
             response = _SESSION.get(
-                settings.OPENWEATHER_BASE_URL,
+                url,
                 params=params,
                 timeout=settings.OPENWEATHER_TIMEOUT_SECONDS,
             )
@@ -179,18 +233,7 @@ def fetch_current(city: str) -> Observation:
                     payload = response.json()
                 except ValueError as exc:
                     raise InvalidProviderPayload("la respuesta no es JSON válido") from exc
-
-                observation = _parse_payload(payload, city)
-                logger.info(
-                    "openweather ok city=%s temp=%s humidity=%s wind=%s elapsed_ms=%s attempt=%s",
-                    city,
-                    observation.temperature,
-                    observation.humidity,
-                    observation.wind_speed,
-                    elapsed_ms,
-                    attempt,
-                )
-                return observation
+                return payload, elapsed_ms, attempt
 
         if attempt < _MAX_ATTEMPTS:
             time.sleep(_RETRY_BACKOFF_SECONDS)
@@ -198,3 +241,48 @@ def fetch_current(city: str) -> Observation:
     raise ProviderUnavailable(
         f"La API meteorológica no respondió para {city!r}: {last_error_name}"
     )
+
+
+def fetch_current(city: str) -> Observation:
+    payload, elapsed_ms, attempt = _request_json(
+        settings.OPENWEATHER_BASE_URL,
+        {
+            "q": city,
+            "appid": settings.OPENWEATHER_API_KEY,
+            "units": settings.OPENWEATHER_UNITS,
+        },
+        city,
+    )
+    observation = _parse_payload(payload, city)
+    logger.info(
+        "openweather ok city=%s temp=%s humidity=%s wind=%s elapsed_ms=%s attempt=%s",
+        city,
+        observation.temperature,
+        observation.humidity,
+        observation.wind_speed,
+        elapsed_ms,
+        attempt,
+    )
+    return observation
+
+
+def fetch_forecast(city: str) -> list[ForecastSlot]:
+    payload, elapsed_ms, attempt = _request_json(
+        settings.OPENWEATHER_FORECAST_URL,
+        {
+            "q": city,
+            "appid": settings.OPENWEATHER_API_KEY,
+            "units": settings.OPENWEATHER_UNITS,
+            "lang": "es",
+        },
+        city,
+    )
+    slots = _parse_forecast(payload)
+    logger.info(
+        "openweather forecast ok city=%s slots=%s elapsed_ms=%s attempt=%s",
+        city,
+        len(slots),
+        elapsed_ms,
+        attempt,
+    )
+    return slots
