@@ -1,10 +1,12 @@
 import { Alert, Button, Card, Col, Layout, Row, Space, Typography } from "antd";
-import { useMemo } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
-import ChatPanel from "./components/ChatPanel";
+import type { PendingChatPrompt } from "./components/ChatPanel";
 import CityCards from "./components/CityCards";
+import CityMap from "./components/CityMap";
 import CitySelectors from "./components/CitySelectors";
 import ConnectionBadge from "./components/ConnectionBadge";
+import FloatingChat from "./components/FloatingChat";
 import HealthStrip from "./components/HealthStrip";
 import SeriesChart from "./components/SeriesChart";
 import WeatherTable from "./components/WeatherTable";
@@ -23,24 +25,44 @@ const EMPTY_CITIES: string[] = [];
 /** Only used before /api/cities/ answers; the response is what actually caps it. */
 const FALLBACK_MAX_CITIES = 2;
 
-/**
- * Composition root (S1/S7): pick two cities, compare them in cards and charts,
- * page through the stored history, export it, and let the socket keep it all
- * fresh. Part B adds the agent chat below the history table (S13). Every piece lives
- * in components/ and hooks/; this file only wires them.
- */
 export default function App() {
   const citiesQuery = useCities();
   const knownCities = useMemo(
     () => citiesQuery.data?.cities ?? EMPTY_CITIES,
     [citiesQuery.data?.cities],
   );
+  const catalogCoordinates = citiesQuery.data?.coordinates;
   const maxPerRequest = citiesQuery.data?.max_per_request ?? FALLBACK_MAX_CITIES;
 
   const { selected, slots, setSlot } = useCitySelection(knownCities, maxPerRequest);
   const dashboard = useDashboardData(selected);
   const health = useHealthDeps();
   const socketStatus = useWeatherSocket();
+
+  const [chatOpen, setChatOpen] = useState(false);
+  const [pendingPrompt, setPendingPrompt] = useState<PendingChatPrompt | null>(null);
+  const promptCounter = useRef(0);
+
+  const openChatWithPrompt = useCallback((text: string) => {
+    promptCounter.current += 1;
+    setPendingPrompt({ id: promptCounter.current, text });
+    setChatOpen(true);
+  }, []);
+
+  const handleAskCity = useCallback(
+    (city: string) => {
+      openChatWithPrompt(`Resume el clima reciente y la tendencia de ${city} en las últimas 24 horas`);
+    },
+    [openChatWithPrompt],
+  );
+
+  const handleAskChart = useCallback(
+    (metricLabel: string) => {
+      const pairLabel = selected.length >= 2 ? `${selected[0]} y ${selected[1]}` : selected[0] ?? "las ciudades seleccionadas";
+      openChatWithPrompt(`Compara la evolución de ${metricLabel} entre ${pairLabel} en las últimas 24 horas`);
+    },
+    [openChatWithPrompt, selected],
+  );
 
   const data = dashboard.data;
   const providerConfigured = data?.provider_configured ?? true;
@@ -129,15 +151,36 @@ export default function App() {
             />
           )}
 
-          <CityCards
+          <Row gutter={[16, 16]} align="stretch">
+            <Col xs={24} xl={14}>
+              <CityMap
+                selected={selected}
+                data={data}
+                catalogCoordinates={catalogCoordinates}
+                loading={dashboardLoading || citiesQuery.isPending}
+                onSelectSlot={(slotIndex, city) => setSlot(slotIndex, city)}
+                onAskCity={handleAskCity}
+              />
+            </Col>
+            <Col xs={24} xl={10}>
+              <CityCards
+                cities={selected}
+                slots={slots}
+                data={data}
+                loading={dashboardLoading}
+                onRetry={() => void dashboard.refetch()}
+                onAskCity={handleAskCity}
+                stacked
+              />
+            </Col>
+          </Row>
+
+          <SeriesChart
             cities={selected}
-            slots={slots}
             data={data}
             loading={dashboardLoading}
-            onRetry={() => void dashboard.refetch()}
+            onAskChart={handleAskChart}
           />
-
-          <SeriesChart cities={selected} data={data} loading={dashboardLoading} />
 
           <Card
             size="small"
@@ -150,9 +193,6 @@ export default function App() {
           >
             <WeatherTable cities={knownCities} />
           </Card>
-
-          {/* Part B: the agent, in its own section so the dashboard stays the default view. */}
-          <ChatPanel />
         </Space>
       </Content>
 
@@ -163,6 +203,15 @@ export default function App() {
             : "Cargando datos del dashboard…"}
         </Text>
       </Footer>
+
+      <FloatingChat
+        open={chatOpen}
+        onToggle={() => setChatOpen((current) => !current)}
+        onClose={() => setChatOpen(false)}
+        selectedCities={selected}
+        pendingPrompt={pendingPrompt}
+        onPendingPromptHandled={() => setPendingPrompt(null)}
+      />
     </Layout>
   );
 }

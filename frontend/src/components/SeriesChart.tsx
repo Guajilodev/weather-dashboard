@@ -9,8 +9,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Card, Empty, Segmented, Skeleton, Space, Tooltip as AntTooltip, Typography } from "antd";
-import { InfoCircleOutlined } from "@ant-design/icons";
+import { Button, Card, Empty, Segmented, Skeleton, Space, Tooltip as AntTooltip, Typography } from "antd";
+import { InfoCircleOutlined, MessageOutlined } from "@ant-design/icons";
 
 import { formatClock, formatDateTime, formatMetric, METRIC_LABELS, METRIC_UNITS } from "../lib/format";
 import type { DashboardData, Metric, SeriesPoint } from "../lib/types";
@@ -21,6 +21,7 @@ interface Props {
   cities: string[];
   data: DashboardData | undefined;
   loading: boolean;
+  onAskChart?: (metricLabel: string) => void;
 }
 
 interface ChartRow {
@@ -65,7 +66,7 @@ function pivot(points: readonly SeriesPoint[], metric: Metric): ChartRow[] {
  * ciudades"). Temperature is the default overlay; the switch re-reads the same
  * cached points, so switching metrics never refetches.
  */
-export default function SeriesChart({ cities, data, loading }: Props) {
+export default function SeriesChart({ cities, data, loading, onAskChart }: Props) {
   const [metric, setMetric] = useState<Metric>("temperature");
   const rows = useMemo(() => pivot(data?.series ?? [], metric), [data?.series, metric]);
 
@@ -88,12 +89,23 @@ export default function SeriesChart({ cities, data, loading }: Props) {
         </Space>
       }
       extra={
-        <Segmented<Metric>
-          size="small"
-          options={METRICS.map((option) => ({ label: METRIC_LABELS[option], value: option }))}
-          value={metric}
-          onChange={(value) => setMetric(value)}
-        />
+        <Space size={8} wrap>
+          <Segmented<Metric>
+            size="small"
+            options={METRICS.map((option) => ({ label: METRIC_LABELS[option], value: option }))}
+            value={metric}
+            onChange={(value) => setMetric(value)}
+          />
+          {onAskChart && cities.length > 0 && (
+            <Button
+              size="small"
+              icon={<MessageOutlined />}
+              onClick={() => onAskChart(METRIC_LABELS[metric].toLowerCase())}
+            >
+              Analizar con IA
+            </Button>
+          )}
+        </Space>
       }
     >
       <Text type="secondary" style={{ fontSize: 12 }}>

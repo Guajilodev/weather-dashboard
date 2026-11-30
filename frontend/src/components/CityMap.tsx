@@ -26,8 +26,8 @@ interface Props {
   onAskCity: (city: string) => void;
 }
 
-const TILE_URL = "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png";
-const TILE_ATTRIBUTION = "&copy; OpenStreetMap &copy; CARTO";
+const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const TILE_ATTRIBUTION = "&copy; OpenStreetMap contributors";
 
 function escapeHtml(text: string): string {
   return text
@@ -98,7 +98,6 @@ export default function CityMap({
     });
 
     const tiles = L.tileLayer(TILE_URL, {
-      subdomains: "abcd",
       maxZoom: 19,
       attribution: TILE_ATTRIBUTION,
     });
@@ -207,18 +206,6 @@ export default function CityMap({
           {distanceLabel && <Tag color="blue">{distanceLabel}</Tag>}
         </Space>
       }
-      extra={
-        <Segmented<MapClickMode>
-          size="small"
-          value={clickMode}
-          onChange={(value) => setClickMode(value)}
-          options={[
-            { label: "Consultar IA", value: "ask" },
-            { label: "Elegir 1", value: "slot0" },
-            { label: "Elegir 2", value: "slot1" },
-          ]}
-        />
-      }
     >
       {loading && !hasPins && <Skeleton active paragraph={{ rows: 5 }} />}
 
@@ -231,15 +218,27 @@ export default function CityMap({
 
       {hasPins && (
         <>
+          <div className="city-map-toolbar">
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {hintText}
+            </Text>
+            <Segmented<MapClickMode>
+              size="small"
+              value={clickMode}
+              onChange={(value) => setClickMode(value)}
+              options={[
+                { label: "Consultar IA", value: "ask" },
+                { label: "Elegir 1", value: "slot0" },
+                { label: "Elegir 2", value: "slot1" },
+              ]}
+            />
+          </div>
           <div
             ref={containerRef}
             className="city-map-canvas"
             data-testid="city-map"
             aria-label="Mapa interactivo de ciudades seleccionadas"
           />
-          <Text type="secondary" style={{ fontSize: 12, display: "block", marginTop: 8 }}>
-            {hintText}
-          </Text>
         </>
       )}
     </Card>

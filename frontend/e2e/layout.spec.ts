@@ -57,19 +57,23 @@ test("mobile: the table scrolls inside its card instead of clipping silently", a
   expect(["auto", "scroll"]).toContain(metrics.overflowX);
 });
 
-test("mobile: the chat panel stacks below the dashboard", async ({ page }) => {
+test("mobile: floating chat opens without blocking or overflowing and map is visible", async ({ page }) => {
   await page.setViewportSize(MOBILE);
   await page.goto("/");
 
-  const chart = page.locator(".recharts-responsive-container");
-  const chat = page.getByText("Asistente del clima");
-  await expect(chart).toBeVisible();
-  await expect(chat).toBeVisible();
+  await expect(page.getByTestId("city-map")).toBeVisible();
+  const launcher = page.getByRole("button", { name: /Abrir asistente del clima/i });
+  await expect(launcher).toBeVisible();
 
-  const chartBox = await chart.boundingBox();
-  const chatBox = await chat.boundingBox();
-  expect(chartBox && chatBox).toBeTruthy();
-  expect(chatBox!.y).toBeGreaterThan(chartBox!.y);
+  await launcher.click();
+  const chatWindow = page.locator("#floating-chat-window");
+  await expect(chatWindow).toBeVisible();
+  await expect(page.locator(".ant-modal-mask, .ant-drawer-mask")).toHaveCount(0);
+
+  const box = await chatWindow.boundingBox();
+  expect(box).toBeTruthy();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(MOBILE.width + 1);
 });
 
 test("desktop: full dashboard capture", async ({ page }) => {

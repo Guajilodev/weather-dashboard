@@ -1,7 +1,14 @@
-import { CloudOutlined, DashboardOutlined, FireOutlined, InboxOutlined } from "@ant-design/icons";
+import {
+  CloudOutlined,
+  DashboardOutlined,
+  FireOutlined,
+  InboxOutlined,
+  MessageOutlined,
+} from "@ant-design/icons";
 import { Button, Card, Col, Divider, Empty, Row, Skeleton, Space, Statistic, Typography } from "antd";
 
 import { formatAge, formatDateTime, formatMetric, formatNumber } from "../lib/format";
+import { CITY_PALETTE } from "../lib/geo";
 import type { DashboardCity, DashboardData } from "../lib/types";
 import SourceBadge from "./SourceBadge";
 
@@ -14,6 +21,8 @@ interface Props {
   data: DashboardData | undefined;
   loading: boolean;
   onRetry: () => void;
+  onAskCity?: (city: string) => void;
+  stacked?: boolean;
 }
 
 function EmptyCard({ city, onRetry }: { city: string; onRetry: () => void }) {
@@ -46,7 +55,15 @@ function EmptyCard({ city, onRetry }: { city: string; onRetry: () => void }) {
  * "no data" is not, and the difference is exactly what S4's fallback story hinges
  * on.
  */
-export default function CityCards({ cities, slots, data, loading, onRetry }: Props) {
+export default function CityCards({
+  cities,
+  slots,
+  data,
+  loading,
+  onRetry,
+  onAskCity,
+  stacked = false,
+}: Props) {
   // Nothing to compare: /api/cities/ came back empty, so a per-city card would be
   // invented content.
   if (!loading && cities.length === 0) {
@@ -79,16 +96,17 @@ export default function CityCards({ cities, slots, data, loading, onRetry }: Pro
     cities.length > 0
       ? cities
       : Array.from({ length: Math.max(1, slots) }, (_, index) => `Ciudad ${index + 1}`);
-  const span = targets.length > 1 ? 12 : 24;
+  const span = stacked ? 24 : targets.length > 1 ? 12 : 24;
   const providerConfigured = data?.provider_configured ?? false;
   const windowHours = data?.window_hours;
 
   return (
     <Row gutter={[16, 16]}>
-      {targets.map((city) => {
+      {targets.map((city, index) => {
         const item: DashboardCity | undefined = data?.cities.find(
           (candidate) => candidate.city === city,
         );
+        const accentColor = CITY_PALETTE[index % CITY_PALETTE.length];
         return (
           <Col xs={24} md={span} key={city}>
             {loading && (
@@ -101,7 +119,18 @@ export default function CityCards({ cities, slots, data, loading, onRetry }: Pro
             )}
             {!loading && item?.current && (
               <Card
-                title={<Text strong>{item.city}</Text>}
+                className="city-kpi-card"
+                style={{ borderTop: `3px solid ${accentColor}` }}
+                title={
+                  <Space size={8}>
+                    <span
+                      className="city-color-dot"
+                      style={{ backgroundColor: accentColor }}
+                      aria-hidden="true"
+                    />
+                    <Text strong>{item.city}</Text>
+                  </Space>
+                }
                 extra={<SourceBadge source={item.current.source} providerConfigured={providerConfigured} />}
                 size="small"
               >
@@ -135,9 +164,22 @@ export default function CityCards({ cities, slots, data, loading, onRetry }: Pro
                   </Col>
                 </Row>
 
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  {formatDateTime(item.current.timestamp)} · {formatAge(item.current.age_seconds)}
-                </Text>
+                <div className="city-card-meta">
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    {formatDateTime(item.current.timestamp)} · {formatAge(item.current.age_seconds)}
+                  </Text>
+                  {onAskCity && (
+                    <Button
+                      size="small"
+                      type="link"
+                      icon={<MessageOutlined />}
+                      style={{ paddingInline: 4, height: "auto", fontSize: 12 }}
+                      onClick={() => onAskCity(item.city)}
+                    >
+                      Preguntar al agente
+                    </Button>
+                  )}
+                </div>
 
                 {item.stats && (
                   <>

@@ -70,9 +70,216 @@ body {
 }
 
 .app-footer {
-  padding: 12px 24px 20px;
+  padding: 12px 24px 80px;
   text-align: left;
   background: transparent;
+}
+
+.city-color-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+}
+
+.city-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.city-map-card {
+  height: 100%;
+}
+
+.city-map-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+/* Isolate Leaflet's internal 400-700 pane z-indices so they never overlap header or floating chat. */
+.city-map-canvas {
+  width: 100%;
+  height: 380px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid #e6e8f0;
+  background: #edf2f9;
+  isolation: isolate;
+  position: relative;
+  z-index: 0;
+}
+
+.city-map-canvas .leaflet-tile-pane {
+  filter: saturate(0.72) brightness(1.03) contrast(0.96);
+}
+
+@media (min-width: 1200px) {
+  .city-map-canvas {
+    height: 440px;
+  }
+}
+
+.weather-map-pin-wrapper {
+  background: transparent;
+  border: 0;
+}
+
+.weather-map-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1.5px solid var(--pin-color, #2f6fed);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.2;
+  color: #141c2c;
+  transform: translate(-50%, -100%);
+  cursor: pointer;
+}
+
+.weather-map-pin-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--pin-color, #2f6fed);
+  flex-shrink: 0;
+}
+
+.weather-map-pin-city {
+  font-weight: 600;
+}
+
+.weather-map-pin-temp {
+  font-weight: 700;
+  color: var(--pin-color, #2f6fed);
+}
+
+/* Non-blocking floating AI chat launcher and window */
+.floating-chat-fab {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 1000;
+  box-shadow: 0 10px 28px rgba(47, 111, 237, 0.35);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.floating-chat-kbd {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.floating-chat-window {
+  position: fixed;
+  right: 20px;
+  bottom: 72px;
+  z-index: 1000;
+  width: 430px;
+  max-width: calc(100vw - 24px);
+  height: min(600px, calc(100vh - 104px));
+  background: #ffffff;
+  border: 1px solid #dbe2f0;
+  border-radius: 14px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.floating-chat-window-closed {
+  display: none;
+}
+
+.floating-chat-window-expanded {
+  width: min(680px, calc(100vw - 40px));
+  height: min(720px, calc(100vh - 104px));
+}
+
+.floating-chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  background: #f8faff;
+  border-bottom: 1px solid #e6e8f0;
+  flex-shrink: 0;
+}
+
+.floating-chat-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #e8f0ff;
+  color: #2f6fed;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.floating-chat-heading {
+  min-width: 0;
+}
+
+.floating-chat-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.chat-layout-embedded {
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.chat-layout-embedded .chat-sidebar {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+.chat-layout-embedded .chat-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+}
+
+.chat-layout-embedded .chat-scroll {
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 0;
+}
+
+.floating-chat-window-expanded .chat-layout-embedded {
+  flex-direction: row;
+  align-items: stretch;
+}
+
+.floating-chat-window-expanded .chat-layout-embedded .chat-sidebar {
+  flex: 0 0 215px;
+  width: 215px;
+  overflow-y: auto;
 }
 
 /* Dependency chips wrap instead of overflowing on narrow screens. */
@@ -263,5 +470,28 @@ body {
 
   .app-content {
     padding: 12px 12px 4px;
+  }
+
+  .city-map-canvas {
+    height: 270px;
+  }
+
+  .floating-chat-fab {
+    right: 12px;
+    bottom: 12px;
+  }
+
+  .floating-chat-kbd {
+    display: none;
+  }
+
+  .floating-chat-window,
+  .floating-chat-window-expanded {
+    left: 12px;
+    right: 12px;
+    bottom: 64px;
+    width: auto;
+    max-width: none;
+    height: min(72vh, 520px);
   }
 }

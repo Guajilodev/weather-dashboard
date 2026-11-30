@@ -78,6 +78,8 @@ export interface ConversationDetail {
 interface SendMessageInput {
   conversation_id?: number;
   content: string;
+  selected_cities?: string[];
+  timezone?: string;
 }
 
 interface PostMessageResponse {
@@ -169,6 +171,7 @@ export function isSendable(draft: string, running: boolean): boolean {
 export function useChat(
   conversationId: number | null,
   onConversationReady?: (conversation: ChatConversation) => void,
+  selectedCities?: readonly string[],
 ) {
   const queryClient = useQueryClient();
 
@@ -201,8 +204,10 @@ export function useChat(
   // Held in a ref so a parent callback recreated every render cannot rebuild `send`
   // and drop the in-flight closure with it.
   const readyRef = useRef(onConversationReady);
+  const selectedCitiesRef = useRef(selectedCities);
   useEffect(() => {
     readyRef.current = onConversationReady;
+    selectedCitiesRef.current = selectedCities;
   });
 
   /**
@@ -229,9 +234,16 @@ export function useChat(
       }));
 
       try {
+        const activeCities = selectedCitiesRef.current?.filter(Boolean);
+        const browserTimezone =
+          typeof Intl !== "undefined"
+            ? Intl.DateTimeFormat().resolvedOptions().timeZone
+            : undefined;
         const data = await mutateAsync({
           conversation_id: targetId ?? undefined,
           content,
+          selected_cities: activeCities && activeCities.length > 0 ? activeCities : undefined,
+          timezone: browserTimezone || undefined,
         });
 
         const previous = queryClient.getQueryData<ConversationDetail>(key);

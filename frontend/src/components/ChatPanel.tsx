@@ -44,7 +44,24 @@ const ABSTENTION_HINT =
  * conversation and shows its stored messages: no message is kept only in component
  * state, which is exactly what "el historial debe sobrevivir al recargar" asks.
  */
-export default function ChatPanel() {
+export interface PendingChatPrompt {
+  id: number;
+  text: string;
+}
+
+export interface ChatPanelProps {
+  selectedCities?: string[];
+  pendingPrompt?: PendingChatPrompt | null;
+  onPendingPromptHandled?: () => void;
+  embedded?: boolean;
+}
+
+export default function ChatPanel({
+  selectedCities,
+  pendingPrompt = null,
+  onPendingPromptHandled,
+  embedded = false,
+}: ChatPanelProps = {}) {
   const { message: notify } = App.useApp();
   const conversationsQuery = useConversations();
   const createConversation = useCreateConversation();
@@ -60,10 +77,24 @@ export default function ChatPanel() {
   // Adopt a conversation once per mount; after that the person picks.
   const settled = useRef(false);
 
-  const chat = useChat(activeId, (conversation) => {
-    settled.current = true;
-    setActiveId(conversation.id);
-  });
+  const chat = useChat(
+    activeId,
+    (conversation) => {
+      settled.current = true;
+      setActiveId(conversation.id);
+    },
+    selectedCities,
+  );
+
+  const handledPromptId = useRef<number | null>(null);
+  useEffect(() => {
+    if (!pendingPrompt || handledPromptId.current === pendingPrompt.id) {
+      return;
+    }
+    handledPromptId.current = pendingPrompt.id;
+    setDraft(pendingPrompt.text);
+    onPendingPromptHandled?.();
+  }, [pendingPrompt, onPendingPromptHandled]);
 
   // Reload where you left off: the list is ordered by -updated_at, so row zero is the
   // conversation the person was last in.
@@ -146,6 +177,154 @@ export default function ChatPanel() {
 
   const booting = conversationsQuery.isPending && activeId === null;
   const showEmpty = !booting && !chat.isHistoryLoading && chat.messages.length === 0;
+  const contextualPrompts = useMemo(() => {
+    if (!selectedCities || selectedCities.length === 0) {
+      return SUGGESTED_PROMPTS;
+    }
+    if (selectedCities.length >= 2) {
+      const [first, second] = selectedCities;
+      return [
+        `Compara temperatura y humedad entre ${first} y ${second} en las últimas 24 horas`,
+        `¿Cuál fue el viento máximo en ${first} ayer?`,
+        `Muestra los últimos 5 registros de ${second}`,
+        "¿Cómo estuvo el clima en Atlantis?",
+      ];
+    }
+    const [only] = selectedCities;
+    return [
+      `¿Cuál fue la temperatura promedio en ${only} en las últimas 24 horas?`,
+      `Muestra los últimos 5 registros de ${only}`,
+      "¿Cómo estuvo el clima en Atlantis?",
+    ];
+  }, [selectedCities]);
+
+  const body = (
+    <div className={embedded ? "chat-layout chat-layout-embedded" : "chat-layout"}>
+      <div className="chat-sidebar">
+        <ConversationList
+          conversations={conversations}
+          activeId={activeId}
+          loading={conversationsQuery.isPending}
+          error={
+            conversationsQuery.isError ? errorMessage(conversationsQuery.error) : null
+          }
+          creating={createConversation.isPending}
+          deletingId={deleteConversation.variables ?? null}
+          runningId={chat.isRunning ? activeId : null}
+          onSelect={openConversation}
+          onNew={startNewChat}
+          onDelete={requestDelete}
+          onRetry={() => void conversationsQuery.refetch()}
+        />
+      </div>
+
+      <div className="chat-main">
+        {chat.sendError && (
+          <Alert
+            type="error"
+            showIcon
+            closable
+            message="El mensaje no se pudo enviar"
+            description={`${chat.sendError} Tu texto sigue en el cuadro de escritura; reintentalo.`}
+            onClose={chat.clearSendError}
+            action={
+              <Button size="small" onClick={() => void submit()}>
+                Reintentar
+              </Button>
+            }
+          />
+        )}
+
+        {chat.historyError && (
+          <Alert
+            type="error"
+            showIcon
+            message="No se pudo cargar esta conversación"
+            description={chat.historyError}
+            action={
+              <Button size="small" onClick={chat.retryHistory}>
+                Reintentar
+              </Button>
+            }
+          />
+        )}
+
+        <div className="chat-scroll" ref={scrollRef}>
+          {booting && <Skeleton active paragraph={{ rows: 4 }} />}
+
+          {showEmpty && (
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description={
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  Preguntá por el clima que está guardado en la base
+                </Text>
+              }
+            >
+              <Space direction="vertical" size={6} style={{ width: "100%" }}>
+                {contextualPrompts.map((prompt) => (
+                  <Button
+                    key={prompt}
+                    block
+                    size="small"
+                    /* Wrapping beats an ellipsis: a truncated suggestion is a question
+                       nobody can read, let alone ask, at 360px. */
+                    style={{
+                      whiteSpace: "normal",
+                      textAlign: "start",
+                      height: "auto",
+                      paddingInline: 10,
+                      paddingBlock: 5,
+                      fontSize: 12,
+                    }}
+                    disabled={chat.isRunning}
+                    onClick={() => setDraft(prompt)}
+                  >
+                    {prompt}
+                  </Button>
+                ))}
+                <Text type="secondary" style={{ fontSize: 11 }}>
+                  {ABSTENTION_HINT}
+                </Text>
+              </Space>
+            </Empty>
+          )}
+
+          {chat.messages.map((entry, index) => (
+            <MessageBubble
+              key={entry.id ?? `pending-${entry.role}-${index}`}
+              message={entry}
+            />
+          ))}
+
+          {chat.isRunning && (
+            <div className="chat-row chat-row-assistant">
+              <div className="chat-bubble">
+                <div className="chat-bubble-head">
+                  <RunChip running status={null} />
+                </div>
+                <Text type="secondary" style={{ fontSize: 11 }}>
+                  Consultando las tools y PostgreSQL; el resultado queda registrado en el
+                  run, incluido el de abstenerse.
+                </Text>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <ChatComposer
+          value={draft}
+          onChange={setDraft}
+          onSubmit={() => void submit()}
+          running={chat.isRunning}
+        />
+      </div>
+    </div>
+  );
+
+  if (embedded) {
+    return body;
+  }
 
   return (
     <Card
@@ -157,127 +336,7 @@ export default function ChatPanel() {
         </Text>
       }
     >
-      <div className="chat-layout">
-        <div className="chat-sidebar">
-          <ConversationList
-            conversations={conversations}
-            activeId={activeId}
-            loading={conversationsQuery.isPending}
-            error={
-              conversationsQuery.isError ? errorMessage(conversationsQuery.error) : null
-            }
-            creating={createConversation.isPending}
-            deletingId={deleteConversation.variables ?? null}
-            runningId={chat.isRunning ? activeId : null}
-            onSelect={openConversation}
-            onNew={startNewChat}
-            onDelete={requestDelete}
-            onRetry={() => void conversationsQuery.refetch()}
-          />
-        </div>
-
-        <div className="chat-main">
-          {chat.sendError && (
-            <Alert
-              type="error"
-              showIcon
-              closable
-              message="El mensaje no se pudo enviar"
-              description={`${chat.sendError} Tu texto sigue en el cuadro de escritura; reintentalo.`}
-              onClose={chat.clearSendError}
-              action={
-                <Button size="small" onClick={() => void submit()}>
-                  Reintentar
-                </Button>
-              }
-            />
-          )}
-
-          {chat.historyError && (
-            <Alert
-              type="error"
-              showIcon
-              message="No se pudo cargar esta conversación"
-              description={chat.historyError}
-              action={
-                <Button size="small" onClick={chat.retryHistory}>
-                  Reintentar
-                </Button>
-              }
-            />
-          )}
-
-          <div className="chat-scroll" ref={scrollRef}>
-            {booting && <Skeleton active paragraph={{ rows: 4 }} />}
-
-            {showEmpty && (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={
-                  <Text type="secondary" style={{ fontSize: 12 }}>
-                    Preguntá por el clima que está guardado en la base
-                  </Text>
-                }
-              >
-                <Space direction="vertical" size={6} style={{ width: "100%" }}>
-                  {SUGGESTED_PROMPTS.map((prompt) => (
-                    <Button
-                      key={prompt}
-                      block
-                      size="small"
-                      /* Wrapping beats an ellipsis: a truncated suggestion is a question
-                         nobody can read, let alone ask, at 360px. */
-                      style={{
-                        whiteSpace: "normal",
-                        textAlign: "start",
-                        height: "auto",
-                        paddingInline: 10,
-                        paddingBlock: 5,
-                        fontSize: 12,
-                      }}
-                      disabled={chat.isRunning}
-                      onClick={() => setDraft(prompt)}
-                    >
-                      {prompt}
-                    </Button>
-                  ))}
-                  <Text type="secondary" style={{ fontSize: 11 }}>
-                    {ABSTENTION_HINT}
-                  </Text>
-                </Space>
-              </Empty>
-            )}
-
-            {chat.messages.map((entry, index) => (
-              <MessageBubble
-                key={entry.id ?? `pending-${entry.role}-${index}`}
-                message={entry}
-              />
-            ))}
-
-            {chat.isRunning && (
-              <div className="chat-row chat-row-assistant">
-                <div className="chat-bubble">
-                  <div className="chat-bubble-head">
-                    <RunChip running status={null} />
-                  </div>
-                  <Text type="secondary" style={{ fontSize: 11 }}>
-                    Consultando las tools y PostgreSQL; el resultado queda registrado en el
-                    run, incluido el de abstenerse.
-                  </Text>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <ChatComposer
-            value={draft}
-            onChange={setDraft}
-            onSubmit={() => void submit()}
-            running={chat.isRunning}
-          />
-        </div>
-      </div>
+      {body}
     </Card>
   );
 }
