@@ -156,6 +156,7 @@ Mecanismos adicionales de estabilidad:
 | `consultar_clima` | Consulta mediciones guardadas por ciudad/rango o clima actual en vivo (`live_open_meteo`) |
 | `consultar_pronostico` | Obtiene el pronóstico horario/diario de Open-Meteo |
 | `calcular_estadistica` | Calcula `avg`, `min` y `max` directamente en PostgreSQL |
+| `comparar_ciudades` | Compara de 2 a 3 ciudades calculando `avg`, `min` o `max` en PostgreSQL y devuelve el ranking |
 
 ### Capas de protección del agente
 

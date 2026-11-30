@@ -2,60 +2,36 @@
 
 Complemento visual del README. Los diagramas son Mermaid: se renderizan en GitHub sin plugins.
 
-## Componentes
+## Componentes (6 servicios Docker)
 
 ```mermaid
 flowchart TB
-    subgraph cliente["Navegador"]
-        UI["React 18 + Vite<br/>AntD 5 · Recharts · TanStack Query"]
-    end
+    B["Navegador"]
 
-    subgraph edge["nginx (contenedor frontend)"]
-        NGX["build estático<br/>proxy /api · /ws"]
-    end
-
-    subgraph backend["backend (Daphne, ASGI)"]
-        API["DRF APIViews<br/>validación → servicios"]
-        SVC["weather/services/snapshots.py<br/>resolución cache → API → DB"]
-        QRY["weather/queries.py<br/>agregación y downsampling en SQL"]
-        WSC["Channels consumer<br/>group weather"]
-        AGT["assistant/agent.py<br/>loop LiteLLM + tools"]
-    end
-
-    subgraph tasks["Celery"]
-        BEAT["beat cada 30s"]
-        WRK["worker"]
-    end
-
-    subgraph datos["Persistencia"]
-        R0[("Redis db0<br/>cache · sesiones · rate limit")]
-        R1[("Redis db1<br/>channel layer")]
-        R2[("Redis db2<br/>broker")]
-        PG[("PostgreSQL<br/>histórico · chat · runs")]
+    subgraph docker["Stack Docker Compose (6 servicios)"]
+        direction TB
+        FE["1. frontend (Nginx)<br/>React SPA · proxy /api y /ws"]
+        BE["2. backend (Django + Daphne)<br/>API REST · WS · Agente IA"]
+        BEAT["3. beat (Celery)<br/>dispara c/30s"]
+        WRK["4. worker (Celery)<br/>refresca ciudades activas"]
+        PG[("5. db (PostgreSQL)<br/>histórico · chat · runs")]
+        RDS[("6. redis<br/>db0: caché · sesiones · throttle<br/>db1: channel layer WS<br/>db2: cola Celery")]
     end
 
     OM["Open-Meteo API<br/>(sin API key)"]
-    LLM["Proveedor LLM<br/>(vía LiteLLM)"]
+    LLM["Proveedor LLM<br/>(LiteLLM)"]
 
-    UI -->|HTTP| NGX
-    UI -->|WebSocket| NGX
-    NGX --> API
-    NGX --> WSC
-    API --> SVC
-    API --> QRY
-    API --> AGT
-    SVC --> R0
-    SVC --> PG
-    SVC -->|fallback| OM
-    SVC -->|broadcast| R1
-    WSC --> R1
-    R1 --> WSC
-    AGT --> LLM
-    AGT --> PG
-    BEAT --> R2
-    R2 --> WRK
-    WRK --> SVC
-    QRY --> PG
+    B -->|HTTP / WS| FE
+    FE --> BE
+    BE <--> PG
+    BE <--> RDS
+    BE --> OM
+    BE --> LLM
+    BEAT -->|db2| RDS
+    RDS -->|db2| WRK
+    WRK --> OM
+    WRK --> PG
+    WRK -->|db0 caché / db1 WS| RDS
 ```
 
 ## Lectura del dashboard (una sola llamada)
