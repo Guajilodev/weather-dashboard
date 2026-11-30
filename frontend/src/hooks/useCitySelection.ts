@@ -66,18 +66,20 @@ export function useCitySelection(
   const seeded = useRef(selected.length > 0);
 
   useEffect(() => {
-    setSelected((current) => {
-      if (current.length > maxCities) {
-        return current.slice(0, maxCities);
+    // El updater debe quedar puro: React StrictMode lo invoca dos veces y una
+    // mutación de `seeded` aqui descartaba el seed en el segundo paso.
+    if (selected.length > maxCities) {
+      setSelected(selected.slice(0, maxCities));
+      return;
+    }
+    if (!seeded.current && selected.length === 0 && knownCities.length > 0) {
+      seeded.current = true;
+      const defaults = knownCities.slice(0, slots);
+      if (!sameList(defaults, selected)) {
+        setSelected(defaults);
       }
-      if (!seeded.current && current.length === 0 && knownCities.length > 0) {
-        seeded.current = true;
-        const defaults = knownCities.slice(0, slots);
-        return sameList(defaults, current) ? current : defaults;
-      }
-      return current;
-    });
-  }, [knownCities, maxCities, slots]);
+    }
+  }, [selected, knownCities, maxCities, slots]);
 
   useEffect(() => {
     writeToSearch(selected);
