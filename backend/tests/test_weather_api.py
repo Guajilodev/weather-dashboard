@@ -244,6 +244,61 @@ def test_weather_list_date_filter_respects_tz_param(client, db):
     assert invalid.status_code == 400
 
 
+def test_city_search_returns_remote_suggestions_and_caches(client, db, settings, monkeypatch):
+    from weather.services import openweather
+
+    settings.OPENWEATHER_API_KEY = "fake-key"
+    calls: list[str] = []
+
+    def fake_search(query: str, *, limit: int = 5):
+        calls.append(query)
+        return [
+            openweather.CitySuggestion(
+                name="Maracaibo",
+                state="Zulia",
+                country="VE",
+                latitude=10.6544,
+                longitude=-71.6406,
+            )
+        ]
+
+    monkeypatch.setattr(openweather, "search_cities", fake_search)
+
+    first = client.get("/api/cities/search/", {"q": "marac"}).json()
+    second = client.get("/api/cities/search/", {"q": "MARAC"}).json()
+
+    assert len(calls) == 1
+    assert first == second
+    assert first["results"] == [
+        {
+            "name": "Maracaibo",
+            "state": "Zulia",
+            "country": "VE",
+            "label": "Maracaibo, Zulia, VE",
+        }
+    ]
+
+
+def test_city_search_falls_back_locally_when_provider_fails_and_rejects_invalid(
+    client, two_cities, monkeypatch
+):
+    from weather.services import openweather
+
+    monkeypatch.setattr(
+        openweather,
+        "search_cities",
+        lambda query, limit=6: (_ for _ in ()).throw(openweather.ProviderUnavailable("down")),
+    )
+
+    short = client.get("/api/cities/search/", {"q": "m"}).json()
+    local = client.get("/api/cities/search/", {"q": "mad"}).json()
+    invalid = client.get("/api/cities/search/", {"q": "<script>"})
+
+    assert short["results"] == []
+    assert [item["name"] for item in local["results"]] == ["Madrid"]
+    assert invalid.status_code == 400
+
+
 def test_dashboard_and_cities_expose_coordinates_for_seeded_and_tracked_cities(client, two_cities):
     from weather.models import TrackedCity
 
@@ -261,6 +316,10 @@ def test_dashboard_and_cities_expose_coordinates_for_seeded_and_tracked_cities(c
 
 
 def test_dashboard_unknown_city_returns_null_coordinates(client, db):
+    from weather.models import TrackedCity
+
     payload = client.get(DASHBOARD_URL, {"cities": "Atlantis"}).json()
 
     assert payload["cities"][0]["coordinates"] is None
+    assert not TrackedCity.objects.filter(city__iexact="Atlantis").exists()
+    assert "Atlantis" not in client.get("/api/cities/").json()["cities"]

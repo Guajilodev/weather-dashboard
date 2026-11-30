@@ -143,8 +143,10 @@ class DashboardDataView(APIView):
         degraded = False
 
         if cities:
-            snapshots.touch_tracked_cities(cities)
             current = snapshots.get_snapshots(cities)
+            valid_cities = [snap["city"] for snap in current if snap is not None]
+            if valid_cities:
+                snapshots.touch_tracked_cities(valid_cities)
             stats_by_city = {
                 name.casefold(): values
                 for name, values in queries.city_stats(cities, since=since).items()
@@ -201,6 +203,61 @@ class CitiesView(APIView):
                 "max_per_request": settings.WEATHER_MAX_CITIES_PER_REQUEST,
             }
         )
+
+
+def _fold_text(value: str) -> str:
+    return (
+        unicodedata.normalize("NFKD", value)
+        .encode("ascii", "ignore")
+        .decode("ascii")
+        .casefold()
+    )
+
+
+def _format_suggestion(name: str, state: str = "", country: str = "") -> dict[str, str]:
+    parts = [part for part in (name, state, country) if part]
+    return {
+        "name": name,
+        "state": state,
+        "country": country,
+        "label": ", ".join(parts),
+    }
+
+
+class CitySearchView(APIView):
+    def get(self, request: Request) -> Response:
+        raw_query = (request.query_params.get("q") or "").strip()
+        if len(raw_query) < 2:
+            return Response({"results": []})
+
+        query = normalize_city(raw_query)
+        cache_key = f"geo_search:{query.casefold()}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response({"results": cached})
+
+        results: list[dict[str, str]] = []
+        try:
+            suggestions = openweather.search_cities(query, limit=6)
+        except openweather.OpenWeatherError:
+            suggestions = []
+        else:
+            for item in suggestions:
+                try:
+                    clean_name = normalize_city(item.name)
+                except ValidationError:
+                    continue
+                results.append(_format_suggestion(clean_name, item.state, item.country))
+            cache.set(cache_key, results, settings.WEATHER_GEOCODING_CACHE_TTL_SECONDS)
+            return Response({"results": results})
+
+        folded = _fold_text(query)
+        local_matches = [
+            _format_suggestion(city)
+            for city in queries.available_cities()
+            if folded in _fold_text(city)
+        ][:6]
+        return Response({"results": local_matches})
 
 
 @method_decorator(never_cache, name="dispatch")

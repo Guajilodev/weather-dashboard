@@ -252,6 +252,23 @@ def test_parse_payload_extracts_optional_coordinates():
     assert parsed.longitude == pytest.approx(-58.3816)
 
 
+@pytest.mark.parametrize(
+    "raw_coord",
+    [
+        None,
+        "invalid",
+        {"lat": 10},
+        {"lat": True, "lon": 10},
+        {"lat": float("nan"), "lon": 10},
+        {"lat": float("inf"), "lon": 10},
+        {"lat": 91.0, "lon": 0.0},
+        {"lat": 0.0, "lon": -181.0},
+    ],
+)
+def test_parse_coordinates_rejects_invalid_values(raw_coord):
+    assert openweather._parse_coordinates({"coord": raw_coord}) == (None, None)
+
+
 def test_fetch_persists_coordinates_without_extending_tracking_lease(db, settings, monkeypatch):
     settings.OPENWEATHER_API_KEY = "fake-key"
     obs = openweather.Observation(

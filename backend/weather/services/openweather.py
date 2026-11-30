@@ -77,6 +77,15 @@ class ForecastSlot:
     description: str
 
 
+@dataclass(frozen=True)
+class CitySuggestion:
+    name: str
+    state: str
+    country: str
+    latitude: float
+    longitude: float
+
+
 def _quantize(value: Any, places: str = "0.01") -> Decimal:
     if isinstance(value, bool):
         raise InvalidProviderPayload(f"valor numérico inválido: {value!r}")
@@ -191,7 +200,7 @@ def is_configured() -> bool:
     return bool(settings.OPENWEATHER_API_KEY.strip())
 
 
-def _request_json(url: str, params: dict[str, Any], city: str) -> tuple[dict[str, Any], int, int]:
+def _request_json(url: str, params: dict[str, Any], city: str) -> tuple[Any, int, int]:
     if not is_configured():
         raise OpenWeatherNotConfigured(
             "OPENWEATHER_API_KEY no está configurada; se usa el histórico de la base."
@@ -312,3 +321,79 @@ def fetch_forecast(city: str) -> list[ForecastSlot]:
         attempt,
     )
     return slots
+
+
+def _parse_suggestions(payload: Any) -> list[CitySuggestion]:
+    if not isinstance(payload, dict):
+        raise InvalidProviderPayload("respuesta de geocoding inválida")
+
+    items = payload.get("results") or []
+    if not isinstance(items, list):
+        raise InvalidProviderPayload("respuesta de geocoding inválida")
+
+    suggestions: list[CitySuggestion] = []
+    seen: set[str] = set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        raw_name = item.get("name")
+        if not isinstance(raw_name, str) or not raw_name.strip():
+            continue
+        lat, lon = _parse_coordinates(
+            {"coord": {"lat": item.get("latitude"), "lon": item.get("longitude")}}
+        )
+        if lat is None or lon is None:
+            continue
+        name = raw_name.strip()
+        key = name.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        state = str(item.get("admin1") or "").strip()
+        country = str(item.get("country_code") or item.get("country") or "").strip()
+        suggestions.append(
+            CitySuggestion(
+                name=name,
+                state=state,
+                country=country,
+                latitude=lat,
+                longitude=lon,
+            )
+        )
+    return suggestions
+
+
+def search_cities(query: str, *, limit: int = 6) -> list[CitySuggestion]:
+    started = time.monotonic()
+    try:
+        response = _SESSION.get(
+            settings.GEOCODING_SEARCH_URL,
+            params={
+                "name": query,
+                "count": limit * 2,
+                "language": "es",
+                "format": "json",
+            },
+            timeout=settings.OPENWEATHER_TIMEOUT_SECONDS,
+        )
+    except requests.RequestException as exc:
+        logger.warning("geocoding failed query=%s error=%s", query, type(exc).__name__)
+        raise ProviderUnavailable("El servicio de búsqueda de ciudades no respondió.") from exc
+
+    if not response.ok:
+        raise ProviderUnavailable(f"El servicio de geocoding respondió HTTP {response.status_code}.")
+
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise InvalidProviderPayload("respuesta de geocoding no es JSON válido") from exc
+
+    results = _parse_suggestions(payload)[:limit]
+    elapsed_ms = int((time.monotonic() - started) * 1000)
+    logger.info(
+        "geocoding ok query=%s results=%s elapsed_ms=%s",
+        query,
+        len(results),
+        elapsed_ms,
+    )
+    return results

@@ -6,6 +6,7 @@ from typing import Any
 from django.conf import settings
 from django.core.cache import cache
 from django.db import connection, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from weather.models import TrackedCity, WeatherData
@@ -161,7 +162,9 @@ def _db_fallback(city: str, *, reason: str) -> dict[str, Any] | None:
     return snapshot_payload(row, SOURCE_DB_FALLBACK)
 
 
-def _fetch_and_persist(city: str) -> tuple[WeatherData | None, bool, str | None]:
+def _fetch_and_persist(
+    city: str, *, create_tracked: bool = False
+) -> tuple[WeatherData | None, bool, str | None]:
     try:
         observation = openweather.fetch_current(city)
     except openweather.CityNotFound as exc:
@@ -189,10 +192,18 @@ def _fetch_and_persist(city: str) -> tuple[WeatherData | None, bool, str | None]
         observed_at=observation.observed_at,
     )
     if observation.latitude is not None and observation.longitude is not None:
-        TrackedCity.objects.filter(city__iexact=row.city).update(
+        updated = TrackedCity.objects.filter(
+            Q(city__iexact=row.city) | Q(city__iexact=city)
+        ).update(
             latitude=observation.latitude,
             longitude=observation.longitude,
         )
+        if updated == 0 and create_tracked:
+            TrackedCity.objects.create(
+                city=row.city,
+                latitude=observation.latitude,
+                longitude=observation.longitude,
+            )
 
     cache.set(
         _snapshot_key(city),
@@ -225,7 +236,7 @@ def get_snapshot(city: str) -> dict[str, Any] | None:
         logger.info("negative cache hit city=%s marker=%s", city, error_marker)
         return _db_fallback(city, reason=f"cached_{error_marker}")
 
-    row, created, error_reason = _fetch_and_persist(city)
+    row, created, error_reason = _fetch_and_persist(city, create_tracked=True)
     if row is None:
         return _db_fallback(city, reason=error_reason or "provider_error")
 

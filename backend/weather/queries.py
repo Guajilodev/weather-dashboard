@@ -1,3 +1,4 @@
+import math
 import unicodedata
 from collections.abc import Iterable
 from datetime import datetime, timezone as dt_timezone
@@ -127,11 +128,14 @@ def _round(value: Any, places: int) -> float | None:
 
 
 def available_cities() -> list[str]:
-    with_data = set(
-        WeatherData.objects.order_by().values_list("city", flat=True).distinct()
-    )
-    tracked = set(TrackedCity.objects.values_list("city", flat=True))
-    return sorted(with_data | tracked, key=str.casefold)
+    by_key: dict[str, str] = {}
+    for city in WeatherData.objects.order_by().values_list("city", flat=True).distinct():
+        by_key.setdefault(city.casefold(), city)
+    for city in TrackedCity.objects.filter(
+        latitude__isnull=False, longitude__isnull=False
+    ).values_list("city", flat=True):
+        by_key.setdefault(city.casefold(), city)
+    return sorted(by_key.values(), key=str.casefold)
 
 
 def city_coordinates(cities: Iterable[str]) -> dict[str, dict[str, float]]:
@@ -140,17 +144,26 @@ def city_coordinates(cities: Iterable[str]) -> dict[str, dict[str, float]]:
         return {}
 
     stored = {
-        row.city.casefold(): {"lat": round(row.latitude, 4), "lon": round(row.longitude, 4)}
-        for row in TrackedCity.objects.filter(
-            latitude__isnull=False, longitude__isnull=False
-        ).only("city", "latitude", "longitude")
+        _fold_city_key(row.city): {
+            "lat": round(row.latitude, 4),
+            "lon": round(row.longitude, 4),
+        }
+        for row in TrackedCity.objects.annotate(city_upper=Upper("city"))
+        .filter(
+            city_upper__in=[city.upper() for city in city_list],
+            latitude__isnull=False,
+            longitude__isnull=False,
+        )
+        .only("city", "latitude", "longitude")
+        if math.isfinite(row.latitude) and math.isfinite(row.longitude)
     }
 
     resolved: dict[str, dict[str, float]] = {}
     for city in city_list:
-        coord = stored.get(city.casefold())
+        folded = _fold_city_key(city)
+        coord = stored.get(folded)
         if coord is None:
-            fallback = _DEFAULT_CITY_COORDINATES.get(_fold_city_key(city))
+            fallback = _DEFAULT_CITY_COORDINATES.get(folded)
             if fallback is not None:
                 coord = {"lat": fallback[0], "lon": fallback[1]}
         if coord is not None:
