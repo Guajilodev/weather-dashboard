@@ -28,7 +28,7 @@ flowchart TB
     end
 
     subgraph datos["Persistencia"]
-        R0[("Redis db0<br/>cache + cache negativo")]
+        R0[("Redis db0<br/>cache · sesiones · rate limit")]
         R1[("Redis db1<br/>channel layer")]
         R2[("Redis db2<br/>broker")]
         PG[("PostgreSQL<br/>histórico · chat · runs")]
@@ -100,7 +100,7 @@ sequenceDiagram
         end
     end
     D->>P: serie downsampleada en SQL (bucket = ventana/180) + agregados
-    D->>C: forecast:{city} cacheado y, si hay <2 obs en ventana,<br/>últimas 4 horas (Redis-only, `estimated`)
+    D->>C: forecast:{city} cacheado y, si hay <2 obs o huecos >90m,<br/>horas recientes de Open-Meteo (Redis-only, `estimated`)
     D-->>N: {cities (+forecast), series (+estimated), stats, degraded}
     N-->>B: JSON
 ```
@@ -132,7 +132,7 @@ sequenceDiagram
                 WS->>B: {event: "weather.update", payload}
                 B->>B: setQueryData → cards y gráfico se actualizan
             else proveedor caído
-                S->>S: cache negativo (no martilla la API)
+                S->>S: cache negativo (15s sin reintentar)
             end
         end
     end
@@ -143,38 +143,41 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant B as Navegador
-    participant D as Django
-    participant A as agent.py
+    participant D as Django (CSRF + Sesión + Throttle)
+    participant A as agent.py (Guardrails)
     participant L as LiteLLM
     participant T as tools.py
-    participant P as PostgreSQL
+    participant P as PostgreSQL / Open-Meteo
 
-    B->>D: POST /api/chat/messages/ {content}
-    D->>P: guarda Message(user)
-    D->>A: answer(conversation)
-    loop hasta LLM_MAX_TOOL_ITERATIONS (4)
-        A->>L: completion(messages, tools)
-        alt el modelo pide una tool
-            L-->>A: tool_calls
-            loop por tool call
-                A->>T: execute_tool(name, args)
-                T->>T: valida args (Pydantic, extra=forbid)
-                alt falta la ciudad
-                    T-->>A: requires_clarification
-                else hay datos
-                    T->>P: consulta ORM (o Avg/Min/Max)
-                    P-->>T: filas / agregado
+    B->>D: POST /api/chat/messages/stream/ {content}
+    D->>P: valida session_key y guarda Message(user)
+    D->>A: iter_agent_steps(conversation)
+    alt prefiltro bloquea injection o código
+        A-->>D: SCOPE_REFUSAL_MESSAGE (0 tokens LLM)
+    else pasa prefiltro
+        Note over A: envuelve input en <consulta_usuario>
+        loop hasta LLM_MAX_TOOL_ITERATIONS (4)
+            A->>L: completion(messages, tools)
+            alt el modelo pide una tool
+                L-->>A: tool_calls
+                loop por tool call
+                    A-->>D: SSE event: status (tool)
+                    A->>T: execute_tool(name, args)
+                    T->>T: valida args (Pydantic, extra=forbid)
+                    T->>P: consulta ORM/Postgres o Open-Meteo en vivo
+                    P-->>T: filas / agregado / pronóstico
                     T-->>A: ToolResult + filtros + row_count
                 end
+                opt todas las tools devolvieron 0 filas
+                    A->>A: siguiente turno SIN tools + abstención
+                end
+            else texto final
+                L-->>A: JSON {"in_scope", "answer"}
             end
-            opt todas las tools devolvieron 0 filas
-                A->>A: siguiente turno SIN tools + instrucción de abstención
-            end
-        else el modelo responde
-            L-->>A: texto final
         end
+        A->>A: _extract_structured_answer + _guard_output
     end
-    A->>P: Message(assistant) + AgentRun + ToolCall[]
-    A-->>D: respuesta + evidencia
-    D-->>B: {messages, run: {status, iterations, tool_calls}}
+    D->>P: Message(assistant) + AgentRun + ToolCall[]
+    D-->>B: SSE event: delta (fragmentos validados)
+    D-->>B: SSE event: done {conversation, messages, run}
 ```
