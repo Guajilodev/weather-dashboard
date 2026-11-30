@@ -12,6 +12,7 @@ from django.core.cache import cache
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Avg, Count, Max, Min, QuerySet
 from django.db.models.functions import Upper
+from django.utils import timezone
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -258,6 +259,38 @@ def consultar_clima(
             "id", "city", "temperature", "humidity", "wind_speed", "timestamp"
         )[: args.limit]
     ]
+
+    if total == 0 and openweather.is_configured():
+        today_local = timezone.now().astimezone(tz).date()
+        is_past_only = args.date_to is not None and args.date_to < today_local
+        if not is_past_only:
+            try:
+                live = openweather.fetch_current(city)
+            except openweather.OpenWeatherError:
+                live = None
+            if live is not None:
+                live_row = {
+                    "city": live.city,
+                    "temperature": float(live.temperature),
+                    "humidity": live.humidity,
+                    "wind_speed": float(live.wind_speed),
+                    "timestamp": iso_z(live.observed_at),
+                }
+                elapsed = int((time.monotonic() - started) * 1000)
+                return ToolResult(
+                    name=name,
+                    ok=True,
+                    data={
+                        "rows": [live_row],
+                        "returned": 1,
+                        "total_matching": 1,
+                        "source": "live_openweather",
+                        "note": "No había histórico guardado para esta ciudad; lectura actual obtenida en vivo desde OpenWeather.",
+                    },
+                    count=1,
+                    filters=_filters_dict(city, args.date_from, args.date_to),
+                    latency_ms=elapsed,
+                )
 
     elapsed = int((time.monotonic() - started) * 1000)
     logger.info(

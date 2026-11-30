@@ -382,3 +382,34 @@ def test_parse_forecast_groups_slots_by_city_timezone():
 
     assert slots[0].at.date().isoformat() == "2026-11-29"
     assert slots[0].at.hour == 20
+
+
+def test_consultar_clima_falls_back_to_live_openweather_when_city_not_in_db(
+    db, settings, monkeypatch
+):
+    from weather.services import openweather
+
+    settings.OPENWEATHER_API_KEY = "fake-key"
+    monkeypatch.setattr(
+        openweather,
+        "fetch_current",
+        lambda city: openweather.Observation(
+            city=city,
+            temperature=Decimal("24.50"),
+            humidity=62,
+            wind_speed=Decimal("3.10"),
+            observed_at=timezone.now(),
+        ),
+    )
+
+    live_result = execute_tool("consultar_clima", {"city": "Valencia"})
+    past_result = execute_tool(
+        "consultar_clima",
+        {"city": "Valencia", "date_from": "1990-01-01", "date_to": "1990-01-31"},
+    )
+
+    assert live_result.ok is True
+    assert live_result.count == 1
+    assert live_result.data["source"] == "live_openweather"
+    assert live_result.data["rows"][0]["temperature"] == 24.5
+    assert past_result.count == 0
