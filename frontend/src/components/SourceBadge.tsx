@@ -5,10 +5,9 @@ import type { ObservationSource } from "../lib/types";
 
 interface Props {
   source: ObservationSource;
-  providerConfigured: boolean;
 }
 
-export default function SourceBadge({ source, providerConfigured }: Props) {
+export default function SourceBadge({ source }: Props) {
   if (source === "live") {
     return (
       <Tooltip title="Lectura actualizada en tiempo real.">
@@ -30,15 +29,9 @@ export default function SourceBadge({ source, providerConfigured }: Props) {
   }
 
   return (
-    <Tooltip
-      title={
-        providerConfigured
-          ? "Sin respuesta en vivo; se muestra el último registro guardado."
-          : "Consulta en vivo sin configurar; se muestran datos guardados."
-      }
-    >
+    <Tooltip title="Sin respuesta en vivo; se muestra el último registro guardado.">
       <Tag color="orange" icon={<DatabaseFilled />} style={{ marginInlineEnd: 0 }}>
-        {providerConfigured ? "Histórico (sin conexión)" : "Histórico"}
+        Histórico (sin conexión)
       </Tag>
     </Tooltip>
   );

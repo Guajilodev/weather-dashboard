@@ -38,12 +38,16 @@ describe("geo helpers", () => {
           temperature: 13.4,
           humidity: 44,
           wind_speed: 3.1,
+          feels_like: 12.1,
+          pressure: 1013,
+          condition: "Despejado",
           timestamp: "2026-11-29T18:00:00Z",
           age_seconds: 12,
           source: "live",
         },
         stats: null,
         coordinates: { lat: 40.4168, lon: -3.7038 },
+        forecast: [],
       },
       {
         city: "Atlantis",
@@ -51,6 +55,7 @@ describe("geo helpers", () => {
         current: null,
         stats: null,
         coordinates: null,
+        forecast: [],
       },
     ];
     const catalogCoords: Record<string, CityCoordinates> = {

@@ -40,6 +40,7 @@ function applyObservation(cached: DashboardData | undefined, observation: Observ
         temperature: observation.temperature,
         humidity: observation.humidity,
         wind_speed: observation.wind_speed,
+        estimated: false,
       },
     ])
     .sort((left, right) => left.timestamp.localeCompare(right.timestamp));

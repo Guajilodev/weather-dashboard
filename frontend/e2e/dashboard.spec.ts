@@ -4,8 +4,14 @@ import type { DashboardData, ObservationSource } from "../src/lib/types";
 
 function collectConsoleErrors(page: Page): string[] {
   const errors: string[] = [];
+  // Ruido conocido de terceros (antd usa findDOMNode bajo StrictMode); el
+  // collector debe quedar estricto para errores de nuestra app.
+  // Ruido conocido de terceros: antd usa findDOMNode bajo StrictMode; y bajo
+  // StrictMode el doble-mount cierra el handshake WebSocket — Firefox lo loguea
+  // como error aunque el hook reconecta por diseño.
+  const IGNORED = /findDOMNode|can\u2019t establish a connection to the server at ws:|interrupted while the page was loading/;
   page.on("console", (message) => {
-    if (message.type() === "error") {
+    if (message.type() === "error" && !IGNORED.test(message.text())) {
       errors.push(message.text());
     }
   });
@@ -13,14 +19,14 @@ function collectConsoleErrors(page: Page): string[] {
   return errors;
 }
 
-function badgeLabel(source: ObservationSource, providerConfigured: boolean): string {
+function badgeLabel(source: ObservationSource): string {
   if (source === "live") {
     return "En vivo";
   }
   if (source === "cache") {
     return "Caché";
   }
-  return providerConfigured ? "Histórico (sin conexión)" : "Histórico";
+  return "Histórico (sin conexión)";
 }
 
 test("renders both default cities with real numbers and an honest source badge", async ({
@@ -45,7 +51,7 @@ test("renders both default cities with real numbers and an honest source badge",
     if (!city.current) {
       continue;
     }
-    const expected = badgeLabel(city.current.source, payload.provider_configured);
+    const expected = badgeLabel(city.current.source);
     const card = page
       .locator(".ant-card")
       .filter({ has: page.locator(".ant-card-head-title", { hasText: city.city }) });
@@ -80,15 +86,21 @@ test("paginates the history table on the server, not in the browser", async ({ p
   await page.goto("/");
   const firstRowBefore = page.locator("tbody tr.ant-table-row").first();
   await expect(firstRowBefore).toBeVisible();
-  const idBefore = (await firstRowBefore.innerText()).split("\t")[0] ?? "";
+
+  // The default page holds ten rows, and the newest reading of each page is the
+  // last column: two pages never share it while the sort stays descending.
+  await expect(page.locator("tbody tr.ant-table-row")).toHaveCount(10);
+  const stampBefore = (await firstRowBefore.innerText()).split("\t").pop() ?? "";
 
   const request = page.waitForRequest((req) => req.url().includes("page=2"));
   await page.locator(".ant-pagination-item-2").click();
   await request;
 
   await expect
-    .poll(async () => (await page.locator("tbody tr.ant-table-row").first().innerText()).split("\t")[0])
-    .not.toBe(idBefore);
+    .poll(async () =>
+      (await page.locator("tbody tr.ant-table-row").first().innerText()).split("\t").pop(),
+    )
+    .not.toBe(stampBefore);
 });
 
 test("filters the table by city and sends the filter to the backend", async ({ page }) => {
@@ -117,12 +129,25 @@ test("the CSV export link carries the active filters", async ({ page }) => {
   await expect(exportLink).toHaveAttribute("href", /city=Lima/);
 });
 
-test("draws the comparison chart with one line per city", async ({ page }) => {
+test("segments the chart so each question has its own view", async ({ page }) => {
   await page.goto("/");
 
   const chart = page.locator(".recharts-responsive-container");
   await expect(chart).toBeVisible();
-  await expect(page.locator(".recharts-line")).toHaveCount(2);
+
+  await expect(page.getByText("Barras", { exact: true })).toBeVisible();
+  await expect(page.getByText("Evolución", { exact: true })).toBeVisible();
+  await expect(page.getByText("Pronóstico", { exact: true })).toBeVisible();
+
+  await expect(page.getByText("Valor actual por ciudad")).toBeVisible();
+  await expect(page.locator(".recharts-bar")).not.toHaveCount(0);
+
+  await page.getByText("Evolución", { exact: true }).click();
+  await expect(page.getByText(/intervalos de \d/)).toBeVisible();
+  await expect(page.locator(".recharts-line")).not.toHaveCount(0);
+
+  await page.getByText("Pronóstico", { exact: true }).click();
+  await expect(page.getByText(/unidad: °C/)).toBeVisible();
 });
 
 test("keeps the city pair in the URL so a reload shows the same comparison", async ({ page }) => {

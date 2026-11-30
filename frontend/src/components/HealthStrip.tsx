@@ -12,6 +12,10 @@ interface Props {
   failed: boolean;
 }
 
+function providerName(health: HealthDeps): string {
+  return health.provider?.name?.trim() || "Proveedor";
+}
+
 function dependencyTag(label: string, report: HealthDeps["postgres"] | undefined) {
   const up = report?.status === "up";
   return (
@@ -47,13 +51,9 @@ export default function HealthStrip({ health, loading, failed }: Props) {
     <Space size={8} wrap className="dep-strip">
       {dependencyTag("Postgres", health.postgres)}
       {dependencyTag("Redis", health.redis)}
-      <Tooltip title={health.openweather.detail}>
-        <Tag
-          color={health.openweather.configured ? "blue" : "orange"}
-          icon={<ApiOutlined />}
-          style={{ marginInlineEnd: 0 }}
-        >
-          OpenWeather · {health.openweather.configured ? "activo" : "sin configurar"}
+      <Tooltip title={health.provider.detail || `Proveedor de datos: ${providerName(health)}`}>
+        <Tag color="blue" icon={<ApiOutlined />} style={{ marginInlineEnd: 0 }}>
+          {providerName(health)}
         </Tag>
       </Tooltip>
       <Tooltip title={`Actualización automática cada ${health.pipeline.refresh_interval_seconds} s.`}>

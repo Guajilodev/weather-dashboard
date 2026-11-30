@@ -249,7 +249,25 @@ body {
 
 .chart-box {
   width: 100%;
-  height: 320px;
+  height: 280px;
+}
+
+/* Selector and status strip: a single compact band instead of a tall card. */
+.panel-slim .ant-card-head {
+  min-height: 40px;
+  padding-inline: 14px;
+}
+
+.panel-slim .ant-card-body {
+  padding: 10px 14px;
+}
+
+.city-card-condition {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
 .city-color-dot {
@@ -302,7 +320,7 @@ body {
 
 .city-map-canvas {
   width: 100%;
-  height: 380px;
+  height: 340px;
   border-radius: 10px;
   overflow: hidden;
   border: 1px solid var(--border-subtle);
@@ -333,12 +351,6 @@ body {
 
 :root[data-theme="dark"] .city-map-canvas .leaflet-control-attribution a {
   color: #93c5fd;
-}
-
-@media (min-width: 1200px) {
-  .city-map-canvas {
-    height: 440px;
-  }
 }
 
 .weather-map-pin-wrapper {

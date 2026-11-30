@@ -1,6 +1,6 @@
 import { CloudOutlined, MoonOutlined, SunOutlined } from "@ant-design/icons";
 import { useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Col, Layout, Row, Space, Tooltip, Typography } from "antd";
+import { Alert, Button, Card, Layout, Space, Tooltip, Typography } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { PendingChatPrompt } from "./components/ChatPanel";
@@ -103,7 +103,6 @@ export default function App({ isDark = true, onToggleTheme }: AppProps) {
   );
 
   const data = dashboard.data;
-  const providerConfigured = data?.provider_configured ?? true;
   const dashboardLoading = dashboard.isPending && !dashboard.data;
 
   return (
@@ -181,36 +180,24 @@ export default function App({ isDark = true, onToggleTheme }: AppProps) {
             />
           )}
 
-          <Row gutter={[16, 16]}>
-            <Col xs={24} lg={14}>
-              <Card
-                size="small"
-                title="Comparar ciudades"
-                extra={
-                  <Text type="secondary" style={{ fontSize: 12 }}>
-                    {selected.length}/{maxPerRequest}
-                  </Text>
-                }
-              >
-                <CitySelectors
-                  cities={knownCities}
-                  selected={selected}
-                  maxPerRequest={maxPerRequest}
-                  loading={citiesQuery.isPending}
-                  onChange={setCities}
-                />
-              </Card>
-            </Col>
-            <Col xs={24} lg={10}>
-              <Card size="small" title="Estado del sistema">
-                <HealthStrip
-                  health={health.data}
-                  loading={health.isPending}
-                  failed={health.isError}
-                />
-              </Card>
-            </Col>
-          </Row>
+          <Card
+            size="small"
+            className="panel-slim"
+            title="Comparar ciudades"
+            extra={
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                {selected.length}/{maxPerRequest}
+              </Text>
+            }
+          >
+            <CitySelectors
+              cities={knownCities}
+              selected={selected}
+              maxPerRequest={maxPerRequest}
+              loading={citiesQuery.isPending}
+              onChange={setCities}
+            />
+          </Card>
 
           {dashboard.isError && (
             <Alert
@@ -231,36 +218,26 @@ export default function App({ isDark = true, onToggleTheme }: AppProps) {
               type="warning"
               showIcon
               message="Mostrando datos guardados"
-              description={
-                providerConfigured
-                  ? "No se pudo actualizar al menos una ciudad en vivo; se muestran los últimos datos guardados."
-                  : "La consulta en vivo no está configurada; se muestran los datos guardados."
-              }
+              description="No se pudo actualizar al menos una ciudad en vivo; se muestran los últimos datos guardados."
             />
           )}
 
-          <Row gutter={[16, 16]} align="stretch">
-            <Col xs={24} xl={14}>
-              <CityMap
-                selected={selected}
-                data={data}
-                catalogCoordinates={catalogCoordinates}
-                loading={dashboardLoading || citiesQuery.isPending}
-                onToggleCity={toggleCity}
-              />
-            </Col>
-            <Col xs={24} xl={10}>
-              <CityCards
-                cities={selected}
-                slots={slots}
-                data={data}
-                loading={dashboardLoading}
-                onRetry={() => void dashboard.refetch()}
-                onAskCity={handleAskCity}
-                stacked
-              />
-            </Col>
-          </Row>
+          <CityMap
+            selected={selected}
+            data={data}
+            catalogCoordinates={catalogCoordinates}
+            loading={dashboardLoading || citiesQuery.isPending}
+            onToggleCity={toggleCity}
+          />
+
+          <CityCards
+            cities={selected}
+            slots={slots}
+            data={data}
+            loading={dashboardLoading}
+            onRetry={() => void dashboard.refetch()}
+            onAskCity={handleAskCity}
+          />
 
           <SeriesChart
             cities={selected}
@@ -271,6 +248,14 @@ export default function App({ isDark = true, onToggleTheme }: AppProps) {
 
           <Card size="small" title="Historial de mediciones">
             <WeatherTable cities={knownCities} />
+          </Card>
+
+          <Card size="small" className="panel-slim" title="Estado del sistema">
+            <HealthStrip
+              health={health.data}
+              loading={health.isPending}
+              failed={health.isError}
+            />
           </Card>
         </Space>
       </Content>

@@ -6,7 +6,7 @@ import type { Dayjs } from "dayjs";
 
 import { useWeatherHistory } from "../hooks/useWeatherHistory";
 import type { HistoryFilters } from "../lib/queryKeys";
-import { DATE_PARAM_FORMAT, formatDateTime, formatMetric } from "../lib/format";
+import { DATE_PARAM_FORMAT, formatCondition, formatDateTime, formatMetric } from "../lib/format";
 import { errorMessage } from "../lib/errors";
 import type { WeatherRecord } from "../lib/types";
 
@@ -17,7 +17,7 @@ interface Props {
 }
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
-const DEFAULT_PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 10;
 
 export default function WeatherTable({ cities }: Props) {
   const [city, setCity] = useState<string | null>(null);
@@ -52,37 +52,52 @@ export default function WeatherTable({ cities }: Props) {
 
   const columns = useMemo<TableProps<WeatherRecord>["columns"]>(
     () => [
+      { title: "Ciudad", dataIndex: "city", width: 130 },
       {
-        title: "ID",
-        dataIndex: "id",
-        width: 90,
-        render: (value: number) => <Text code>{value}</Text>,
+        title: "Condición",
+        dataIndex: "condition",
+        width: 170,
+        render: (value: string) => <Text style={{ fontSize: 12 }}>{formatCondition(value)}</Text>,
       },
-      { title: "Ciudad", dataIndex: "city", width: 150 },
       {
         title: "Temperatura",
         dataIndex: "temperature",
-        width: 130,
+        width: 110,
         align: "right",
         render: (value: number) => formatMetric(value, "temperature"),
       },
       {
+        title: "Sensación",
+        dataIndex: "feels_like",
+        width: 110,
+        align: "right",
+        render: (value: number | null) => formatMetric(value, "feels_like"),
+      },
+      {
         title: "Humedad",
         dataIndex: "humidity",
-        width: 120,
+        width: 100,
         align: "right",
         render: (value: number) => formatMetric(value, "humidity"),
       },
       {
         title: "Viento",
         dataIndex: "wind_speed",
-        width: 120,
+        width: 100,
         align: "right",
         render: (value: number) => formatMetric(value, "wind_speed"),
       },
       {
+        title: "Presión",
+        dataIndex: "pressure",
+        width: 105,
+        align: "right",
+        render: (value: number | null) => formatMetric(value, "pressure"),
+      },
+      {
         title: "Fecha y hora",
         dataIndex: "timestamp",
+        width: 165,
         render: (value: string) => formatDateTime(value),
       },
     ],
@@ -167,7 +182,7 @@ export default function WeatherTable({ cities }: Props) {
         dataSource={history.data?.results ?? []}
         loading={history.isPending || (history.isFetching && history.isPlaceholderData)}
         onChange={handleChange}
-        scroll={{ x: 760 }}
+        scroll={{ x: 990 }}
         pagination={{
           current: page,
           pageSize,

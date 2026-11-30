@@ -7,6 +7,9 @@ export interface Observation {
   temperature: number;
   humidity: number;
   wind_speed: number;
+  feels_like: number | null;
+  pressure: number | null;
+  condition: string;
   timestamp: string;
   age_seconds: number;
   source: ObservationSource;
@@ -29,12 +32,23 @@ export interface CityCoordinates {
   lon: number;
 }
 
+/** One Open-Meteo forecast step. `precipitation_probability` is a 0-100 percentage. */
+export interface ForecastPoint {
+  timestamp: string;
+  temperature: number;
+  humidity: number;
+  wind_speed: number;
+  precipitation_probability: number;
+  condition: string;
+}
+
 export interface DashboardCity {
   city: string;
   status: CityStatus;
   current: Observation | null;
   stats: CityStats | null;
-  coordinates?: CityCoordinates | null;
+  coordinates: CityCoordinates | null;
+  forecast: ForecastPoint[];
 }
 
 export interface SeriesPoint {
@@ -43,6 +57,8 @@ export interface SeriesPoint {
   temperature: number;
   humidity: number;
   wind_speed: number;
+  /** True when the point comes from the provider's recent hours instead of a stored row. */
+  estimated: boolean;
 }
 
 export interface DashboardData {
@@ -50,7 +66,6 @@ export interface DashboardData {
   window_hours: number;
   bucket_seconds: number;
   refresh_interval_seconds: number;
-  provider_configured: boolean;
   degraded: boolean;
   cities: DashboardCity[];
   series: SeriesPoint[];
@@ -76,9 +91,12 @@ export interface CitySearchResponse {
 export interface WeatherRecord {
   id: number;
   city: string;
+  condition: string;
   temperature: number;
+  feels_like: number | null;
   humidity: number;
   wind_speed: number;
+  pressure: number | null;
   timestamp: string;
 }
 
@@ -98,7 +116,7 @@ export interface DependencyReport {
 export interface HealthDeps {
   postgres: DependencyReport;
   redis: DependencyReport;
-  openweather: { configured: boolean; detail: string };
+  provider: { name: string; detail?: string };
   pipeline: {
     refresh_interval_seconds: number;
     tracked_city_window_minutes: number;
