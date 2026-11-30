@@ -220,22 +220,24 @@ Consultar `.env.example` para la lista completa con valores por defecto.
 
 ## Metodología y harness
 
-El desarrollo siguió la metodología **Organic-Driven Development (ODD)** (autorizar → explorar → dimensionar → especificar en `odd/tasks/` → implementar por unidad con verificación → cerrar con evidencia), operando sobre dos harnesses distintos e independientes del modelo configurado en runtime (`LLM_MODEL`, por defecto `groq/openai/gpt-oss-20b`).
+El desarrollo siguió **ODD (*Organic-Driven Development*)** y **RDD (*Receipt-Driven Development*)**, operando sobre dos harnesses distintos e independientes del modelo configurado en runtime (`LLM_MODEL`, por defecto `groq/openai/gpt-oss-20b`):
+
+- **ODD frente a SDD:** a diferencia de **SDD** (*Spec-Driven Development*, que exige una especificación formal completa antes de tocar código incluso en cambios menores), **ODD** adapta el proceso al tamaño real del cambio: las correcciones puntuales se implementan y prueban directo, y solo las entregas grandes generan especificación en `odd/tasks/`, delegación y verificación independiente.
+- **RDD:** ninguna tarea se da por terminada de palabra; todo cambio o revisión exige evidencia verificable (salida real de `pytest`, `vitest`, `curl` o `diff`).
 
 ### 1. [Gentle Shell](https://github.com/Gentleman-Programming/gentle-shell) (Pi + [Gentle AI](https://github.com/Gentleman-Programming/gentle-ai))
 
-Responsable de la base de arquitectura, backend, frontend y suite de pruebas usando el perfil de orquestación multi-modelo `nan-orq` (proveedor `nan`):
+Construyó la base de arquitectura, backend, frontend y tests con el perfil multi-modelo `nan-orq` (proveedor `nan`):
 
 | Rol en el flujo | Modelo |
 | --- | --- |
 | Sesión principal (arquitectura, decisiones, edición inline) | `nan/deepseek-v4-flash` (razonamiento `high`) |
 | Exploración (`gentle-ai-explore`) e implementación delegada (`gentle-ai-worker`) | `nan/qwen3.8-flash` |
-| Verificación independiente (`gentle-ai-verify`) y lente `risk` | `nan/deepseek-v4-flash` |
-| Lentes de revisión `reliability` y `readability` | `nan/glm5.3-flash` |
-| Lente de revisión `resilience` | `nan/mimo-v2.6-flash` |
+| Verificación independiente (`gentle-ai-verify`) | `nan/deepseek-v4-flash` |
+| Revisión por ángulos (`risk` / `reliability` & `readability` / `resilience`) | `nan/deepseek-v4-flash` · `nan/glm5.3-flash` · `nan/mimo-v2.6-flash` |
 | Revisiones duales a ciegas (*judgment day*) | `nan/deepseek-v4-flash` + `nan/glm5.3-flash` |
 
-En sesiones puntuales del 30/11 se usó `qwen3.8-flash-next`. Las decisiones, causas raíz y el estado entre sesiones se persistieron en **Engram** (servidor MCP de memoria persistente para agentes que almacena observaciones entre sesiones y resúmenes de contexto), y las auditorías de código aplicaron **RDD** (*Receipt-Driven Development*) sobre lentes de riesgo, resiliencia, legibilidad y confiabilidad.
+En sesiones puntuales del 30/11 se utilizó `qwen3.8-flash-next`. Las decisiones, causas raíz y el estado entre sesiones se persistieron en **Engram** (servidor MCP de memoria persistente para agentes que conserva observaciones entre sesiones y resúmenes de contexto).
 
 ### 2. Antigravity CLI (`agy`)
 
@@ -246,9 +248,7 @@ Utilizado para iteraciones de UI/UX, diagnóstico en vivo, endurecimiento de seg
 | `Gemini 4 Hydrogen (Medium)` | Iteración principal sobre frontend, gráfico de evolución y guardrails del agente |
 | `Gemini 4 Carbon (Medium)` | Rediseño inicial de UI, gráficos y consolidación |
 
-### Disciplina de verificación
-
-En ambos entornos cada cambio se validó con especificación incremental, pruebas automatizadas (`pytest`, `vitest`, `tsc --noEmit` y Playwright) y revisión de seguridad (OWASP Web, API y LLM).
+En ambos entornos cada cambio se validó con pruebas automatizadas (`pytest`, `vitest`, `tsc --noEmit`, Playwright) y revisión de seguridad (OWASP Web, API y LLM).
 
 ---
 
