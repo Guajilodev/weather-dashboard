@@ -14,4 +14,5 @@ urlpatterns = [
         name="conversation-detail",
     ),
     path("messages/", views.ChatMessageView.as_view(), name="chat-message"),
+    path("messages/stream/", views.ChatMessageStreamView.as_view(), name="chat-message-stream"),
 ]

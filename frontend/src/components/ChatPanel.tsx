@@ -269,9 +269,13 @@ export default function ChatPanel({
                 <div className="chat-bubble-head">
                   <RunChip running status={null} />
                 </div>
-                <Text type="secondary" style={{ fontSize: 11 }}>
-                  Consultando datos del clima…
-                </Text>
+                {chat.streamingText ? (
+                  <div className="chat-content">{chat.streamingText}</div>
+                ) : (
+                  <Text type="secondary" style={{ fontSize: 11 }}>
+                    {chat.streamStatus ?? "Consultando datos del clima…"}
+                  </Text>
+                )}
               </div>
             </div>
           )}

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api } from "../lib/api";
+import { api, streamPost } from "../lib/api";
 import { errorMessage } from "../lib/errors";
 import { CONVERSATIONS_KEY, conversationKey, type ChatConversation } from "./useConversations";
 
@@ -142,9 +142,46 @@ export function useChat(
     staleTime: 60_000,
   });
 
+  const [streamingText, setStreamingText] = useState("");
+  const [streamStatus, setStreamStatus] = useState<string | null>(null);
+
   const mutation = useMutation({
-    mutationFn: (input: SendMessageInput) =>
-      api.post<PostMessageResponse>("/api/chat/messages/", input),
+    mutationFn: async (input: SendMessageInput): Promise<PostMessageResponse> => {
+      setStreamingText("");
+      setStreamStatus(null);
+      let donePayload: PostMessageResponse | null = null;
+      let streamError: string | null = null;
+
+      await streamPost("/api/chat/messages/stream/", input, ({ event, data }) => {
+        if (event === "status" && data && typeof data === "object") {
+          const tool = (data as { tool?: string }).tool;
+          if (tool) {
+            setStreamStatus(`Consultando ${tool}…`);
+          }
+        } else if (event === "delta" && data && typeof data === "object") {
+          const delta = (data as { delta?: string }).delta;
+          if (typeof delta === "string") {
+            setStreamingText((prev) => prev + delta);
+          }
+        } else if (event === "done") {
+          donePayload = data as PostMessageResponse;
+        } else if (event === "error" && data && typeof data === "object") {
+          streamError = (data as { detail?: string }).detail ?? "Error al responder";
+        }
+      });
+
+      if (streamError) {
+        throw new Error(streamError);
+      }
+      if (!donePayload) {
+        throw new Error("La respuesta se interrumpió antes de completarse.");
+      }
+      return donePayload;
+    },
+    onSettled: () => {
+      setStreamingText("");
+      setStreamStatus(null);
+    },
   });
   const { mutateAsync, reset: resetSend } = mutation;
 
@@ -242,6 +279,8 @@ export function useChat(
     retryHistory: () => void detail.refetch(),
     send,
     isRunning: mutation.isPending,
+    streamingText,
+    streamStatus,
     sendError: mutation.error ? errorMessage(mutation.error) : null,
     clearSendError: resetSend,
   };

@@ -2,6 +2,7 @@ import json
 import logging
 import re
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -236,12 +237,12 @@ def _has_tool_error(results: list[ToolResult]) -> bool:
     )
 
 
-def run_agent(
+def iter_agent_steps(
     conversation: Conversation,
     *,
     selected_cities: list[str] | None = None,
     tz: ZoneInfo | None = None,
-) -> AgentOutcome:
+) -> Iterator[tuple[str, Any]]:
     started = time.monotonic()
     model = settings.LLM_MODEL
     user_tz = tz or ZoneInfo("UTC")
@@ -251,14 +252,18 @@ def run_agent(
 
     if _requires_api_key() and not settings.LLM_API_KEY:
         logger.warning("agent invoked without LLM_API_KEY model=%s", model)
-        return AgentOutcome(
-            content=NOT_CONFIGURED_MESSAGE,
-            status=AgentRun.Status.NOT_CONFIGURED,
-            iterations=0,
-            latency_ms=elapsed(),
-            model=model,
-            error="missing_api_key",
+        yield (
+            "outcome",
+            AgentOutcome(
+                content=NOT_CONFIGURED_MESSAGE,
+                status=AgentRun.Status.NOT_CONFIGURED,
+                iterations=0,
+                latency_ms=elapsed(),
+                model=model,
+                error="missing_api_key",
+            ),
         )
+        return
 
     system_prompt = prompts.build_system_prompt(
         timezone.now().astimezone(user_tz).date(),
@@ -279,13 +284,17 @@ def run_agent(
     )
     if _is_blocked_input(last_user_raw):
         logger.warning("agent input blocked by prefilter")
-        return AgentOutcome(
-            content=SCOPE_REFUSAL_MESSAGE,
-            status=AgentRun.Status.OK,
-            iterations=0,
-            latency_ms=elapsed(),
-            model=model,
+        yield (
+            "outcome",
+            AgentOutcome(
+                content=SCOPE_REFUSAL_MESSAGE,
+                status=AgentRun.Status.OK,
+                iterations=0,
+                latency_ms=elapsed(),
+                model=model,
+            ),
         )
+        return
 
     records: list[ToolCallRecord] = []
     status: str = AgentRun.Status.OK
@@ -317,6 +326,7 @@ def run_agent(
 
             for call in tool_calls:
                 arguments = _parse_arguments(call)
+                yield ("status", {"phase": "tool", "tool": call.function.name})
                 result = execute_tool(call.function.name, arguments, tz=user_tz)
                 round_results.append(result)
                 records.append(
@@ -386,25 +396,39 @@ def run_agent(
         elapsed(),
     )
 
-    return AgentOutcome(
-        content=content,
-        status=status,
-        iterations=iterations,
-        latency_ms=elapsed(),
-        model=model,
-        error=error,
-        tool_calls=records,
+    yield (
+        "outcome",
+        AgentOutcome(
+            content=content,
+            status=status,
+            iterations=iterations,
+            latency_ms=elapsed(),
+            model=model,
+            error=error,
+            tool_calls=records,
+        ),
     )
 
 
-def answer(
+def run_agent(
     conversation: Conversation,
     *,
     selected_cities: list[str] | None = None,
     tz: ZoneInfo | None = None,
-) -> tuple[Message, AgentRun]:
-    outcome = run_agent(conversation, selected_cities=selected_cities, tz=tz)
+) -> AgentOutcome:
+    outcome: AgentOutcome | None = None
+    for kind, payload in iter_agent_steps(
+        conversation, selected_cities=selected_cities, tz=tz
+    ):
+        if kind == "outcome":
+            outcome = payload
+    assert outcome is not None
+    return outcome
 
+
+def _persist_outcome(
+    conversation: Conversation, outcome: AgentOutcome
+) -> tuple[Message, AgentRun]:
     message = Message.objects.create(
         conversation=conversation,
         role=Message.Role.ASSISTANT,
@@ -437,5 +461,20 @@ def answer(
         )
 
     conversation.save(update_fields=["updated_at"])
-
     return message, run
+
+
+def answer(
+    conversation: Conversation,
+    *,
+    selected_cities: list[str] | None = None,
+    tz: ZoneInfo | None = None,
+) -> tuple[Message, AgentRun]:
+    outcome = run_agent(conversation, selected_cities=selected_cities, tz=tz)
+    return _persist_outcome(conversation, outcome)
+
+
+def iter_answer_chunks(text: str, chunk_size: int = 16) -> list[str]:
+    if not text:
+        return []
+    return [text[i : i + chunk_size] for i in range(0, len(text), chunk_size)]

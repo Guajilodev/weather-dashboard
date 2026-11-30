@@ -116,6 +116,97 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return payload as T;
 }
 
+export interface SseEvent {
+  event: string;
+  data: unknown;
+}
+
+export async function streamPost(
+  path: string,
+  body: unknown,
+  onEvent: (event: SseEvent) => void,
+): Promise<void> {
+  await ensureCsrfToken();
+  const headers = new Headers({ "Content-Type": "application/json" });
+  const token = readCookie("wd_csrf");
+  if (token) {
+    headers.set("X-CSRFToken", token);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      credentials: "same-origin",
+    });
+  } catch {
+    throw new ApiError(0, "No se pudo contactar al servidor. Revisa tu conexión.", null);
+  }
+
+  if (!response.ok) {
+    const contentType = response.headers.get("content-type") ?? "";
+    const payload = contentType.includes("application/json")
+      ? await response.json().catch(() => null)
+      : await response.text().catch(() => null);
+    const envelope = payload as { error?: { detail?: unknown } } | null;
+    const detail = envelope?.error?.detail ?? payload;
+    throw new ApiError(response.status, describeDetail(detail), detail);
+  }
+
+  if (!response.body) {
+    throw new ApiError(0, "El navegador no recibió stream del servidor.", null);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  const dispatchBlock = (block: string) => {
+    let eventName = "message";
+    const dataLines: string[] = [];
+    for (const line of block.split(/\r?\n/)) {
+      if (line.startsWith("event:")) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).trim());
+      }
+    }
+    if (dataLines.length === 0) {
+      return;
+    }
+    const raw = dataLines.join("\n");
+    let parsed: unknown = raw;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = raw;
+    }
+    onEvent({ event: eventName, data: parsed });
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (value) {
+      buffer += decoder.decode(value, { stream: true });
+      const blocks = buffer.split(/\r?\n\r?\n/);
+      buffer = blocks.pop() ?? "";
+      for (const block of blocks) {
+        if (block.trim()) {
+          dispatchBlock(block);
+        }
+      }
+    }
+    if (done) {
+      break;
+    }
+  }
+  if (buffer.trim()) {
+    dispatchBlock(buffer);
+  }
+}
+
 export const api = {
   get: <T>(path: string, params?: Record<string, unknown>) =>
     request<T>(`${path}${buildQuery(params)}`),

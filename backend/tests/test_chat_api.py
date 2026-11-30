@@ -278,3 +278,63 @@ def test_chat_endpoint_is_rate_limited(db, fake_answer, monkeypatch):
         MESSAGES_URL, {"content": "tres"}, content_type="application/json"
     )
     assert limited.status_code == 429
+
+
+def test_chat_stream_emits_status_delta_and_done(db, monkeypatch):
+    from assistant import views as chat_views
+    from assistant.models import AgentRun
+    from assistant.agent import AgentOutcome, ToolCallRecord
+    from assistant.tools import ToolResult
+
+    def fake_steps(conversation, *, selected_cities=None, tz=None):
+        yield ("status", {"phase": "tool", "tool": "consultar_clima"})
+        yield (
+            "outcome",
+            AgentOutcome(
+                content="Madrid: 20°C.",
+                status=AgentRun.Status.OK,
+                iterations=2,
+                latency_ms=15,
+                model="test-model",
+                tool_calls=[
+                    ToolCallRecord(
+                        name="consultar_clima",
+                        arguments={"city": "Madrid"},
+                        result=ToolResult(
+                            name="consultar_clima",
+                            ok=True,
+                            count=1,
+                            data={"rows": []},
+                            latency_ms=5,
+                        ),
+                    )
+                ],
+            ),
+        )
+
+    monkeypatch.setattr(chat_views, "iter_agent_steps", fake_steps)
+
+    client = Client()
+    response = client.post(
+        "/api/chat/messages/stream/",
+        {"content": "¿Clima en Madrid?"},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 200
+    assert response["Content-Type"].startswith("text/event-stream")
+
+    from asgiref.sync import async_to_sync
+
+    async def _read_stream() -> bytes:
+        chunks: list[bytes] = []
+        async for chunk in response.streaming_content:
+            chunks.append(chunk if isinstance(chunk, bytes) else chunk.encode("utf-8"))
+        return b"".join(chunks)
+
+    body = async_to_sync(_read_stream)().decode("utf-8")
+    assert "event: status" in body
+    assert '"tool": "consultar_clima"' in body
+    assert "event: delta" in body
+    assert "event: done" in body
+    assert Message.objects.filter(role=Message.Role.ASSISTANT).count() == 1
