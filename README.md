@@ -11,11 +11,21 @@ cp .env.example .env      # opcional: necesario solo para configurar LLM_API_KEY
 docker compose up --build
 ```
 
-Para desarrollo local con recarga automática en backend y frontend:
+El primer arranque ejecuta automáticamente las migraciones y siembra 24 h de datos demo (`seed_weather`).
+
+Para desarrollo local con recarga automática en backend y frontend (si alternás entre modo normal y dev, incluí `--build` para reconstruir la imagen correspondiente):
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 ```
+
+Para reiniciar la base de datos limpia desde cero:
+
+```bash
+docker compose down && docker volume rm weather-dashboard_pgdata
+```
+
+Si exponés la app bajo un dominio propio con HTTPS (proxy inverso o Cloudflare Tunnel), sumá el dominio a `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS` (con `https://`), activá `DJANGO_SECURE_COOKIES=True` y, en modo dev, agregalo a `VITE_ALLOWED_HOSTS`.
 
 | Servicio | URL |
 | --- | --- |
@@ -215,6 +225,7 @@ Consultar `.env.example` para la lista completa con valores por defecto.
 | `API_RATE_LIMIT` | `120/min` | Límite global de peticiones anónimas por IP |
 | `CHAT_RATE_LIMIT` | `20/min` | Límite específico para mensajes al asistente |
 | `FRONTEND_PORT` | `8080` | Puerto publicado en el host |
+| `VITE_ALLOWED_HOSTS` | vacío | Hosts adicionales permitidos en Vite dev |
 
 ---
 
