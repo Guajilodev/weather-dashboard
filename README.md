@@ -237,7 +237,7 @@ Construyó la base de arquitectura, backend, frontend y tests con el perfil mult
 | Revisión por ángulos (`risk` / `reliability` & `readability` / `resilience`) | `nan/deepseek-v4-flash` · `nan/glm5.3-flash` · `nan/mimo-v2.6-flash` |
 | Revisiones duales a ciegas (*judgment day*) | `nan/deepseek-v4-flash` + `nan/glm5.3-flash` |
 
-En sesiones puntuales del 30/11 se utilizó `qwen3.8-flash-next`. Las decisiones, causas raíz y el estado entre sesiones se persistieron en **Engram** (servidor MCP de memoria persistente para agentes que conserva observaciones entre sesiones y resúmenes de contexto).
+Las decisiones, causas raíz y el estado entre sesiones se persistieron en **Engram** (servidor MCP de memoria persistente para agentes que conserva observaciones entre sesiones y resúmenes de contexto).
 
 ### 2. Antigravity CLI (`agy`)
 
