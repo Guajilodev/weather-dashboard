@@ -177,17 +177,18 @@ Mecanismos adicionales de estabilidad:
 
 ---
 
-## Datos demo (`seed` y `backfill`)
+## Origen de los datos (`seed`, tiempo real y `backfill`)
 
-- `manage.py seed_weather`: siembra 24 horas de datos sintéticos cada 5 minutos si `WeatherData` está vacía (idempotente).
-- `manage.py backfill_weather_details`: completa `feels_like`, `pressure` y `condition` en registros previos usando datos horarios reales de Open-Meteo.
+- **Arranque inicial (`manage.py seed_weather`):** siembra 24 horas iniciales cada 5 minutos **únicamente la primera vez** cuando `WeatherData` está vacía (idempotente), para que el historial y los gráficos sean demostrables desde el primer segundo.
+- **Datos reales continuos:** a partir del arranque, **todas** las lecturas nuevas (al consultar una ciudad y cada 30 s vía Celery worker), los pronósticos y el relleno de huecos en caché provienen de datos reales de **Open-Meteo**.
+- **`manage.py backfill_weather_details`:** completa `feels_like`, `pressure` y `condition` en registros históricos previos usando datos horarios reales de Open-Meteo.
 
 ---
 
 ## Pruebas y evaluación
 
 ```bash
-# Backend (181 tests)
+# Backend (182 tests)
 docker compose run --rm -e RUN_MIGRATIONS=0 -v "$PWD/backend:/app" backend pytest
 
 # Frontend (122 tests + typecheck)
@@ -269,7 +270,7 @@ En ambos entornos cada cambio se validó con pruebas automatizadas (`pytest`, `v
 - **Un único grupo WebSocket (`weather`):** con miles de usuarios simultáneos viendo ciudades distintas conviene segmentar por canal (`weather.{city}`).
 - **Streaming SSE con validación previa en el chat:** cada consulta corre directo en la petición HTTP (sin cola Celery) emitiendo en vivo qué herramienta se ejecuta (`event: status`); una vez que el último turno del LLM pasa por los guardrails (`in_scope` y `_guard_output`), el backend envía la respuesta en fragmentos (`event: delta`) en lugar de hacer *token-streaming* sin filtrar desde el proveedor.
 - **Sin particionado histórico:** a largo plazo con alta retención de `WeatherData`, correspondería particionar por rango de fecha y definir política de retención.
-- **Datos iniciales sintéticos:** `seed_weather` genera 24 h de demo la primera vez que arranca una base vacía; las mediciones reales comienzan en cuanto corre el worker.
+- **Histórico inicial de demostración:** si `WeatherData` arranca vacía, `seed_weather` carga 24 h iniciales una única vez; desde el primer request y en cada ciclo de 30 s del worker, todos los datos guardados y mostrados son reales de Open-Meteo.
 
 ---
 
