@@ -5,12 +5,17 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ".", "VITE_");
   const apiTarget = env.VITE_PROXY_TARGET || "http://localhost:8000";
   const wsTarget = apiTarget.replace(/^http/, "ws");
+  const allowedHosts = (env.VITE_ALLOWED_HOSTS || "")
+    .split(",")
+    .map((host) => host.trim())
+    .filter(Boolean);
 
   return {
     plugins: [react()],
     server: {
       host: true,
       port: 5173,
+      allowedHosts: allowedHosts.length > 0 ? allowedHosts : undefined,
       proxy: {
         "/api": { target: apiTarget, changeOrigin: true },
         "/ws": { target: wsTarget, ws: true },
