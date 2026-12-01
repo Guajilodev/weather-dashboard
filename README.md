@@ -73,7 +73,7 @@ curl -s -o /dev/null -D- 'localhost:8080/api/weather/export/?city=Madrid' | grep
 
 ### Decisiones técnicas principales
 
-- **Tiempo real impulsado por el servidor:** `TrackedCity` registra cuándo se consultó cada ciudad. Celery beat refresca cada 30 segundos las ciudades consultadas en los últimos 10 minutos y publica las nuevas lecturas por WebSocket sin renovar esa ventana automáticamente.
+- **Tiempo real con Celery (`beat` + `worker`):** cada **30 segundos** (`WEATHER_FETCH_INTERVAL_SECONDS`), `beat` encola la tarea `weather.refresh_tracked_cities` en Redis (`db2`), descartándola si se atrasa más de 60 s (`expires = 2 × intervalo`). El `worker` consulta en `TrackedCity` solo las ciudades pedidas en los últimos **10 minutos** (`WEATHER_TRACKED_CITY_WINDOW_MINUTES`), saltea las que estén en caché negativo (15 s), consulta Open-Meteo, guarda la lectura en PostgreSQL, actualiza Redis (`db0`) y emite por WebSocket (`db1`). Este refresco **no** renueva la ventana de 10 minutos, así que las ciudades sin actividad dejan de consultarse automáticamente.
 - **Ventana única de frescura:** `WEATHER_FETCH_INTERVAL_SECONDS` (30 s) controla el TTL de caché, la ventana de deduplicación de escrituras y el intervalo de Celery beat para mantener sincronizado el pipeline.
 - **Redis segmentado por propósito:** `db0` para caché de snapshots/sesiones, `db1` para el channel layer de Channels y `db2` para el broker de Celery.
 - **Mismo origen vía Nginx:** Nginx sirve el frontend y proxya `/api` y `/ws` al backend usando el DNS interno de Docker (`127.0.0.11`), evitando problemas de CORS y resolviendo nuevas IPs del backend tras recreaciones sin reiniciar el proxy.

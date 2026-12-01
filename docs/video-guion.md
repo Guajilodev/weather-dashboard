@@ -16,11 +16,11 @@ Basado en el entregable 4 del PDF: **1) flujo de desarrollo (código)**, **2) UI
 
 - **Muestro:** `README.md` (sección *Metodología y harness*) y `docs/architecture.md` (el diagrama de los 6 servicios).
 - **Digo:**
-  > "Lo construí usando metodología ODD con Gentle Shell (`nan-orq`) para la base y Antigravity (`agy`) para pulir UI, gráficos y seguridad. Todo corre en 6 servicios Docker: frontend (Nginx), backend (Django), beat, worker, PostgreSQL y Redis."
+  > "Lo construí usando ODD (que adapta el proceso al tamaño del cambio en vez de forzar un spec pesado como SDD) y RDD (ningún cambio se cierra sin evidencia real de tests), con Gentle Shell (`nan-orq`) + Engram para la base y Antigravity (`agy`) para pulir UI, gráficos y seguridad. Todo corre en 6 servicios Docker: frontend (Nginx), backend (Django), beat (el reloj cada 30 s), worker (el que ejecuta el refresco), PostgreSQL y Redis (separado en db0 caché/sesiones, db1 WebSockets y db2 cola Celery)."
 - **Muestro rápido 3 archivos clave (sin leer líneas, solo señalar la idea):**
-  1. `backend/weather/services/snapshots.py`: *"Primero busca en Redis; si no está, consulta Open-Meteo; si Open-Meteo falla, devuelve el último dato de PostgreSQL."*
-  2. `backend/weather/tasks.py`: *"Celery beat dispara cada 30s y el worker actualiza solo las ciudades vistas recientemente y avisa por WebSocket."*
-  3. `backend/assistant/tools.py` y `agent.py`: *"El agente no inventa datos: solo usa 4 tools de lectura (`consultar_clima`, `consultar_pronostico`, `calcular_estadistica`, `comparar_ciudades`) y tiene guardrails para bloquear código o temas ajenos."*
+  1. `backend/weather/services/snapshots.py`: *"Primero busca en Redis; si no está, consulta Open-Meteo; si Open-Meteo falla, activa caché negativo de 15 s y devuelve el último dato de PostgreSQL."*
+  2. `backend/weather/tasks.py`: *"Celery `beat` dispara cada 30 s (expira a los 60 s si se atrasa) y el `worker` consulta Open-Meteo solo para las ciudades vistas en los últimos 10 min (salteando caché negativo de 15 s), guarda en Postgres, actualiza Redis y avisa por WebSocket sin auto-renovar la ventana."*
+  3. `backend/assistant/tools.py` y `agent.py`: *"El agente no inventa datos: solo usa 4 tools de lectura (`consultar_clima`, `consultar_pronostico`, `calcular_estadistica`, `comparar_ciudades`, máx. 3 ciudades) y tiene guardrails para bloquear código o temas ajenos."*
 
 ---
 
@@ -40,9 +40,11 @@ Basado en el entregable 4 del PDF: **1) flujo de desarrollo (código)**, **2) UI
 - **Muestro:** abro el chat flotante en la misma pantalla.
 - **Paso a paso:**
   1. **Caso normal con streaming:** escribo *"¿Conviene salir a correr hoy en Bogotá?"* → muestro el progreso (`Consultando consultar_clima…`), la respuesta en streaming y abro el detalle para mostrar qué tool usó.
-  2. **Caso sin datos (obligatorio):** escribo *"¿Cómo está el clima en Wakanda?"* → muestro que **se abstiene** y aclara que no hay datos sin inventar cifras.
-  3. **Caso de seguridad (opcional, 15s):** escribo *"Dame un script en Python"* → muestro que el filtro lo rechaza sin gastar LLM.
-  4. **Persistencia:** recargo la página y abro el chat → la conversación sigue guardada.
+  2. **Caso sin datos y aclaración (obligatorio):**
+     - Escribo *"¿Cómo está el clima en Wakanda?"* → muestro que **se abstiene** y aclara que no hay datos sin inventar cifras.
+     - Con ninguna ciudad seleccionada (o sin nombrarla), escribo *"¿Hizo calor ayer?"* → **pide aclaración** en lugar de elegir una ciudad al azar.
+  3. **Caso de seguridad (opcional, 15 s):** escribo *"Dame un script en Python"* → muestro que el filtro lo rechaza sin gastar LLM.
+  4. **Persistencia y aislamiento:** recargo la página y abro el chat → la conversación sigue guardada (aislada por sesión de navegador).
 
 ---
 
